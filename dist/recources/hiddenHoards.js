@@ -416,7 +416,19 @@ function hoardPatch(place) {
         };
     });
 }
-exports.HIDDEN_TREASURES = hiddenPlaces_1.HIDDEN_PLACES.map(hoardChest);
+// Sunfang Edge used to sit in the open in the village square (treasures.ts) -
+// too strong for the starting area. Its one copy waits here instead, in the
+// walled treasure room of the nearest grotto (reached only by climbing to the
+// high window), in that chest's first fill only: the 2 h refill rolls fresh,
+// so once taken it's gone until the server restarts, as it was in the village.
+const SUNFANG_GROTTO = "grotto_-3_-1";
+exports.HIDDEN_TREASURES = hiddenPlaces_1.HIDDEN_PLACES.map(place => {
+    const chest = hoardChest(place);
+    if (place.key !== SUNFANG_GROTTO)
+        return chest;
+    const sunfang = (0, treasures_1.createSwordTreasure)(at(place.chest), OPENWORLD_PLACE_ID).itemDetail;
+    return { ...chest, extras: [...(chest.extras ?? []), sunfang] };
+});
 exports.HIDDEN_TOMES = hiddenPlaces_1.HIDDEN_PLACES.filter(p => p.tome).map(hoardTome);
 exports.HIDDEN_WEAPONS = [
     ...hiddenPlaces_1.HIDDEN_PLACES.filter(p => Math.random() < WEAPON_CHANCE[p.kind]).map(hoardWeapon),

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CONTRACT_RANKS_ABOVE = exports.RANK_FEES = exports.FEE_SHARE_STEP = exports.FEE_SHARE_F = exports.RANK_TERMS = void 0;
+exports.MAX_CONTRACTS = exports.CONTRACT_RANKS_ABOVE = exports.RANK_FEES = exports.FEE_SHARE_STEP = exports.FEE_SHARE_F = exports.RANK_TERMS = exports.GUILD_HOUSE_PLACE_ID = void 0;
+exports.rollContractRewards = rollContractRewards;
 exports.avgGearWorth = avgGearWorth;
 exports.contractWorth = contractWorth;
 exports.feeShare = feeShare;
@@ -15,6 +16,10 @@ const botItems_1 = require("./botItems");
 // placed by the client's constants/places/guildHall.js): guildboard1 carries
 // the F, E and D contracts, guildboard2 - right of it - the C, B, A and S ones.
 // A contract's `board` says which one its marker hangs on, `pos` where on it.
+// the Guild House, where both boards hang (client constants/places/guildHall.js,
+// placeId 9) - board changes are sent to whoever stands there, wherever the
+// player who caused them is
+exports.GUILD_HOUSE_PLACE_ID = 9;
 // the client's characterstate.js rankOrder - a rank's number is its index
 const RANK_ORDER = ["f", "e", "d", "c", "b", "a", "s"];
 // Each board's paper area, in the board's local space - x is the paper's
@@ -29,9 +34,10 @@ const BOARDS = {
     guildboard2: { yMin: 0.8, yMax: 2.85, zMin: -1.85, zMax: 1.85, x: -0.04 },
 };
 // The ranks of the contracts on each board, one entry per marker - 10 on the
-// first board, 8 on the second. A finished contract is replaced by a new one of
-// the same rank in the same spot (index.ts's emitCompleteQuest), so this mix
-// holds for as long as the server runs.
+// first board, 8 on the second. A claimed contract is replaced by a new one of
+// the same rank in the same spot - F and E at once, the higher ranks after a
+// while (index.ts's restock, RESTOCK_DELAY_MS) - so this mix holds for as long
+// as the server runs.
 const BOARD_SLOTS = {
     guildboard1: ["f", "f", "f", "f", "e", "e", "e", "e", "d", "d"],
     guildboard2: ["c", "c", "c", "b", "b", "b", "a", "a"],
@@ -154,6 +160,7 @@ function makeRewardFood(food) {
         rarity: food.rarity,
     };
 }
+// (also a raid's unknown spoils - recources/raids.ts)
 function rollContractRewards(rank) {
     const terms = exports.RANK_TERMS[rank];
     const foods = rationsFor(rank);
@@ -209,6 +216,9 @@ exports.RANK_FEES = Object.fromEntries(RANK_ORDER.map(rank => [rank, Math.max(5,
 // guildQuest.js mirrors this to grey out the button; index.ts's emitClaimQuest
 // is what holds. Someone not yet ranked (never registered) counts as F.
 exports.CONTRACT_RANKS_ABOVE = 1;
+// how many contracts one player holds at once (index.ts's emitClaimQuest). The
+// client's guildQuest.js mirrors it, and charges the second three times its fee
+exports.MAX_CONTRACTS = 2;
 function canTakeContract(playerRank, contractRank) {
     const mine = Math.max(0, RANK_ORDER.indexOf(playerRank));
     return RANK_ORDER.indexOf(contractRank) <= mine + exports.CONTRACT_RANKS_ABOVE;
@@ -235,8 +245,11 @@ function createContract(rank, pos) {
         board: boardOfRank(rank),
         pos,
         claimed: false,
-        // owner id of whoever holds it - one contract per player (index.ts's emitClaimQuest)
+        // owner id of whoever holds it - MAX_CONTRACTS per player (index.ts's emitClaimQuest)
         claimedBy: null,
+        // when it was claimed (Date.now()) - index.ts's settleContractClaims
+        // leaves a claim this fresh alone: the contract may not be in the bag yet
+        claimedAt: null,
         // what taking the contract costs - paid by the client once the claim succeeds
         price: { coinType: "bronze", pieces: exports.RANK_FEES[rank] },
     };

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.scaledExp = exports.ENEMY_EXP_SCALE = exports.scaledHp = exports.ENEMY_HP_SCALE = void 0;
+exports.FLEE_AT_MAX = exports.FLEE_AT_MIN = exports.scaledExp = exports.ENEMY_EXP_SCALE = exports.scaledHp = exports.ENEMY_HP_SCALE = void 0;
+exports.rollFleeAt = rollFleeAt;
 exports.generateSlimes = generateSlimes;
 exports.generateFireSlimes = generateFireSlimes;
 exports.generateElectricSlimes = generateElectricSlimes;
@@ -668,7 +669,10 @@ const strayWolfBase = {
     // wolves; no roar clip, so it just comes)
     detectRange: 20,
     // and hunts as a pack: once one of them is after you, every other stray
-    // wolf within this far of it joins in (createEnemy.js, same poll)
+    // wolf within this far of it joins in (createEnemy.js, same poll) - and
+    // the pack takes roles round you: the alpha holds your front, flankers
+    // come at your sides when you're not facing them, the harrier hits and
+    // runs from behind (client enemies/packTactics.js)
     packRange: 25,
     modelStyle: "wolf",
     elementType: "none",
@@ -947,6 +951,15 @@ exports.scaledHp = scaledHp;
 exports.ENEMY_EXP_SCALE = 0.36;
 const scaledExp = (exp) => Math.max(1, Math.round(exp * exports.ENEMY_EXP_SCALE));
 exports.scaledExp = scaledExp;
+// THE LAST STAND - every enemy breaks and runs once a blow leaves it under its
+// own fleeAt share of its hp: rolled per enemy (and again each respawn - index.ts
+// respawnLater), anywhere from 3% to 10%. Client enemies/morale.js asks for it on
+// that blow, index.ts's "enemyWillFlee" checks it against the real hp.
+exports.FLEE_AT_MIN = 0.03;
+exports.FLEE_AT_MAX = 0.10;
+function rollFleeAt() {
+    return Math.round((exports.FLEE_AT_MIN + Math.random() * (exports.FLEE_AT_MAX - exports.FLEE_AT_MIN)) * 1000) / 1000;
+}
 function generateEnemies(base, total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius, keepOut) {
     const half = areaSize / 2;
     const enemies = [];
@@ -984,6 +997,7 @@ function generateEnemies(base, total, placeId, areaSize, areaType, centerX, cent
             y,
             z,
             origPos: { x, y, z },
+            fleeAt: rollFleeAt(),
         });
     }
     return enemies;

@@ -1,5 +1,5 @@
 import { randNumString } from "../tools/tools"
-import { createTreasure, addRespawningChest } from "./treasures"
+import { createTreasure, addRespawningChest, createSwordTreasure } from "./treasures"
 import { buildEquipableItem, WARBRINGER_ITEMS, RUNECALLER_ITEMS } from "./botItems"
 import { MUSHROOM_LIBRARY, mushroomKind } from "./mushroomLibrary"
 import { lunaraqum } from "./treasuresInDungeon"
@@ -447,7 +447,18 @@ function hoardPatch(place: ThiddenPlace): Tmushroom[] {
     })
 }
 
-export const HIDDEN_TREASURES = HIDDEN_PLACES.map(hoardChest)
+// Sunfang Edge used to sit in the open in the village square (treasures.ts) -
+// too strong for the starting area. Its one copy waits here instead, in the
+// walled treasure room of the nearest grotto (reached only by climbing to the
+// high window), in that chest's first fill only: the 2 h refill rolls fresh,
+// so once taken it's gone until the server restarts, as it was in the village.
+const SUNFANG_GROTTO = "grotto_-3_-1"
+export const HIDDEN_TREASURES = HIDDEN_PLACES.map(place => {
+    const chest = hoardChest(place)
+    if (place.key !== SUNFANG_GROTTO) return chest
+    const sunfang = createSwordTreasure(at(place.chest), OPENWORLD_PLACE_ID).itemDetail
+    return { ...chest, extras: [...(chest.extras ?? []), sunfang] }
+})
 export const HIDDEN_TOMES = HIDDEN_PLACES.filter(p => p.tome).map(hoardTome)
 export const HIDDEN_WEAPONS = [
     ...HIDDEN_PLACES.filter(p => Math.random() < WEAPON_CHANCE[p.kind]).map(hoardWeapon),

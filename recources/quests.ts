@@ -9,6 +9,11 @@ import { WARBRINGER_ITEMS, buildEquipableItem } from "./botItems";
 // the F, E and D contracts, guildboard2 - right of it - the C, B, A and S ones.
 // A contract's `board` says which one its marker hangs on, `pos` where on it.
 
+// the Guild House, where both boards hang (client constants/places/guildHall.js,
+// placeId 9) - board changes are sent to whoever stands there, wherever the
+// player who caused them is
+export const GUILD_HOUSE_PLACE_ID = 9
+
 // the client's characterstate.js rankOrder - a rank's number is its index
 const RANK_ORDER = ["f", "e", "d", "c", "b", "a", "s"] as const
 export type TRank = typeof RANK_ORDER[number]
@@ -27,9 +32,10 @@ const BOARDS: Record<TBoard, { yMin: number, yMax: number, zMin: number, zMax: n
 }
 
 // The ranks of the contracts on each board, one entry per marker - 10 on the
-// first board, 8 on the second. A finished contract is replaced by a new one of
-// the same rank in the same spot (index.ts's emitCompleteQuest), so this mix
-// holds for as long as the server runs.
+// first board, 8 on the second. A claimed contract is replaced by a new one of
+// the same rank in the same spot - F and E at once, the higher ranks after a
+// while (index.ts's restock, RESTOCK_DELAY_MS) - so this mix holds for as long
+// as the server runs.
 const BOARD_SLOTS: Record<TBoard, TRank[]> = {
     guildboard1: ["f", "f", "f", "f", "e", "e", "e", "e", "d", "d"],
     guildboard2: ["c", "c", "c", "b", "b", "b", "a", "a"],
@@ -188,7 +194,8 @@ function makeRewardFood(food: typeof REWARD_FOODS[number]) {
         rarity: food.rarity,
     }
 }
-function rollContractRewards(rank: TRank): any[] {
+// (also a raid's unknown spoils - recources/raids.ts)
+export function rollContractRewards(rank: TRank): any[] {
     const terms = RANK_TERMS[rank]
     const foods = rationsFor(rank)
     const firstFood = pickOne(foods)
@@ -246,6 +253,9 @@ export const RANK_FEES = Object.fromEntries(RANK_ORDER.map(rank =>
 // guildQuest.js mirrors this to grey out the button; index.ts's emitClaimQuest
 // is what holds. Someone not yet ranked (never registered) counts as F.
 export const CONTRACT_RANKS_ABOVE = 1
+// how many contracts one player holds at once (index.ts's emitClaimQuest). The
+// client's guildQuest.js mirrors it, and charges the second three times its fee
+export const MAX_CONTRACTS = 2
 export function canTakeContract(playerRank: string | undefined, contractRank: TRank) {
     const mine = Math.max(0, RANK_ORDER.indexOf(playerRank as TRank))
     return RANK_ORDER.indexOf(contractRank) <= mine + CONTRACT_RANKS_ABOVE
@@ -272,8 +282,11 @@ export function createContract(rank: TRank, pos: { x: number, y: number, z: numb
         board: boardOfRank(rank),
         pos,
         claimed: false,
-        // owner id of whoever holds it - one contract per player (index.ts's emitClaimQuest)
+        // owner id of whoever holds it - MAX_CONTRACTS per player (index.ts's emitClaimQuest)
         claimedBy: null as string | null,
+        // when it was claimed (Date.now()) - index.ts's settleContractClaims
+        // leaves a claim this fresh alone: the contract may not be in the bag yet
+        claimedAt: null as number | null,
         // what taking the contract costs - paid by the client once the claim succeeds
         price: { coinType: "bronze", pieces: RANK_FEES[rank] },
     }

@@ -107,7 +107,9 @@ export function respawnOf(opened: any) {
     return rule ? { afterMs: rule.afterMs, make: () => rule.make(opened) } : null
 }
 
+// Sunfang Edge (createSwordTreasure) no longer stands in the village square -
+// a rare sword is too strong a find for the starting area. Its one copy is in
+// a grotto's walled treasure room now (hiddenHoards.ts SUNFANG_GROTTO).
 export const startingTreasures = [
-    createSwordTreasure({ x: 2.2, y: 0, z: 4.12 }),
     villageSupplyChest(),
 ]

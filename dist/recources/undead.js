@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.UNDEAD_SPEED = void 0;
 exports.undeadCountFor = undeadCountFor;
 exports.createUndeadDirector = createUndeadDirector;
+const reach_1 = require("../tools/reach");
 const tools_1 = require("../tools/tools");
 const botItems_1 = require("./botItems");
 const graveyards_1 = require("./graveyards");
@@ -112,6 +113,35 @@ const DODGE = { chance: 0.3, cooldownMs: 2600, dist: 2.2, sideAngle: 1.0, durati
 const BLOCK = { chance: 0.32, cooldownMs: 2200, durationMs: 900, keep: 0.15 };
 // a swing this close to it (and in front of the swinger) is one it reacts to
 const REACT_RANGE = 3.2;
+// HOW IT READS YOU - the client's enemies/readMemory.js rules (change both
+// together). It remembers the kind of swing it keeps seeing from one player:
+// the same kind again within forgetMs of the last adds to the count, any other
+// move or a longer pause starts it over. Past freeRepeats repeats it starts to
+// read the swing, fully after learnRepeats more - DODGE/BLOCK's chance climbs to
+// theirs + bonus (never past cap). A swing it hasn't read meets freshScale of
+// the old flat chance. So mixing your moves beats it; one swing over and over
+// gets rolled out of and guarded.
+const READ = { forgetMs: 2500, freeRepeats: 2, learnRepeats: 4, freshScale: 0.75, bonus: 0.4, cap: 0.9 };
+// the kind of swing, from the clip the swinger plays (client uimanagement.js /
+// meleeCombat.js): the standing combo's clips are one move
+function swingKind(animName) {
+    const name = String(animName ?? "").toLowerCase();
+    if (name === "weaponjumpattack")
+        return "lunge";
+    if (name.includes("_air"))
+        return "air";
+    if (name.startsWith("running_"))
+        return "run";
+    return "ground";
+}
+function readLevel(count) {
+    return Math.max(0, Math.min(1, (count - 1 - READ.freeRepeats) / READ.learnRepeats));
+}
+function readChance(base, level) {
+    const fresh = base * READ.freshScale;
+    const full = Math.min(READ.cap, base + READ.bonus);
+    return fresh + (full - fresh) * level;
+}
 const JUMP = { minDist: 3.2, maxDist: 7, chance: 0.4, cooldownMs: [6000, 9000], durationMs: 800, mult: 1.4 };
 const DASH = { minDist: 3, maxDist: 7.5, chance: 0.35, cooldownMs: [6500, 9000], durationMs: 550, mult: 1.5 };
 const BLINK = { minDist: 2.5, maxDist: 14, chance: 0.3, cooldownMs: [8000, 11000], vanishMs: 380, strikeMs: 560, mult: 1.75, behind: 1.1 };
@@ -284,6 +314,7 @@ function createUndeadDirector(hooks) {
             nextDecisionAt: now, nextSwingAt: now, nextDodgeAt: now, nextBlockAt: now,
             nextJumpAt: now + 2000, nextDashAt: now + 3000, nextBlinkAt: now + 4000, nextHealAt: now,
             sentYaw: NaN, sentMoving: false,
+            read: null,
         };
     }
     function spawnFor(target) {
@@ -415,12 +446,17 @@ function createUndeadDirector(hooks) {
         hooks.emit("undead-action", { ownerId: u.owner, kind, x: round2(u.x), z: round2(u.z), yaw: u.yaw, ...extra });
     }
     // a blow connecting - only if its target is still close enough to take it,
-    // so stepping back from a swing is a real way not to get hit
+    // so stepping back from a swing is a real way not to get hit - and down on
+    // the terrain it walks: up on a castle wall or a big rock, or down in a
+    // grotto under it, they're out of its reach (tools/reach.ts; the target's
+    // own client checks the world itself as it lands - enemies/reach.js)
     function landBlow(u, dmg) {
         const target = hooks.getPlayer(u.targetId);
         if (!target?.pos || target.currentPlace?.placeId !== OPENWORLD.placeId)
             return;
         if (Math.hypot(target.pos.x - u.x, target.pos.z - u.z) > u.hitRange)
+            return;
+        if (!(0, reach_1.withinUndeadReach)(target.pos.y, target.terrainY))
             return;
         const dmgToApply = Math.round(dmg);
         hooks.emit("player-is-hit", {
@@ -538,7 +574,9 @@ function createUndeadDirector(hooks) {
         });
         return true;
     }
-    function dodge(u, from, now) {
+    // readOf: the player whose swing it had read, when the read is what made it
+    // dodge (or block) - the client pops "read!" for it (enemies/undead.js)
+    function dodge(u, from, now, readOf = null) {
         const ax = u.x - from.x;
         const az = u.z - from.z;
         const al = Math.hypot(ax, az) || 1;
@@ -553,7 +591,7 @@ function createUndeadDirector(hooks) {
         u.busyUntil = now + DODGE.durationMs + 100;
         u.nextDodgeAt = now + DODGE.cooldownMs;
         stopMoving(u);
-        emitAction(u, "dodge", { from: start, to: { x: u.x, z: u.z }, durationMs: DODGE.durationMs });
+        emitAction(u, "dodge", { from: start, to: { x: u.x, z: u.z }, durationMs: DODGE.durationMs, read: !!readOf, readOf });
     }
     // ── a player's weapon effects ──
     function triggerMet(triggerWhen, hit) {
@@ -600,13 +638,13 @@ function createUndeadDirector(hooks) {
         stopMoving(u);
         emitAction(u, "stunned", { durationMs: ms });
     }
-    function block(u, from, now) {
+    function block(u, from, now, readOf = null) {
         u.yaw = Math.atan2(from.x - u.x, from.z - u.z);
         u.blockingUntil = now + BLOCK.durationMs;
         u.busyUntil = u.blockingUntil;
         u.nextBlockAt = now + BLOCK.cooldownMs;
         stopMoving(u);
-        emitAction(u, "block", { durationMs: BLOCK.durationMs });
+        emitAction(u, "block", { durationMs: BLOCK.durationMs, read: !!readOf, readOf });
     }
     // ── the loop ──
     function tickOne(u, now, moves) {
@@ -717,14 +755,16 @@ function createUndeadDirector(hooks) {
                 crumble(undeads.filter(u => u.plot === null), "fog-lifted");
             }
         },
-        // a player swung (index.ts's "emitPlayerAttack") - any undead close in
-        // front of the swing may roll out of it, or get its guard up
-        onPlayerSwing(attackerOwner, pos, dirTarg) {
+        // a player swung (index.ts's "emitPlayerAttack", animName the clip it
+        // plays) - any undead close in front of the swing may roll out of it, or
+        // get its guard up: likelier the more it has read that swing (READ)
+        onPlayerSwing(attackerOwner, pos, dirTarg, animName) {
             if (!pos)
                 return;
             const now = Date.now();
+            const kind = swingKind(animName);
             undeads.forEach(u => {
-                if (!u.alive || u.triumphing || now < u.busyUntil)
+                if (!u.alive || u.triumphing)
                     return;
                 if (Math.hypot(u.x - pos.x, u.z - pos.z) > REACT_RANGE * u.player.scale)
                     return;
@@ -734,10 +774,23 @@ function createUndeadDirector(hooks) {
                     if (fx * (u.x - pos.x) + fz * (u.z - pos.z) < 0)
                         return;
                 }
-                if (!u.giant && now >= u.nextDodgeAt && Math.random() < DODGE.chance)
-                    return dodge(u, pos, now);
-                if (now >= u.nextBlockAt && Math.random() < BLOCK.chance)
-                    return block(u, pos, now);
+                // it sees the swing even while it's busy - it just can't act on it
+                const last = u.read;
+                const repeat = !!last && last.of === attackerOwner && last.kind === kind && now - last.at <= READ.forgetMs;
+                u.read = { of: attackerOwner, kind, count: repeat ? last.count + 1 : 1, at: now };
+                if (now < u.busyUntil)
+                    return;
+                const level = readLevel(u.read.count);
+                if (!u.giant && now >= u.nextDodgeAt) {
+                    const roll = Math.random();
+                    if (roll < readChance(DODGE.chance, level))
+                        return dodge(u, pos, now, roll >= readChance(DODGE.chance, 0) ? attackerOwner : null);
+                }
+                if (now >= u.nextBlockAt) {
+                    const roll = Math.random();
+                    if (roll < readChance(BLOCK.chance, level))
+                        return block(u, pos, now, roll >= readChance(BLOCK.chance, 0) ? attackerOwner : null);
+                }
             });
         },
         /**

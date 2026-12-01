@@ -663,7 +663,10 @@ const strayWolfBase = {
     // wolves; no roar clip, so it just comes)
     detectRange: 20,
     // and hunts as a pack: once one of them is after you, every other stray
-    // wolf within this far of it joins in (createEnemy.js, same poll)
+    // wolf within this far of it joins in (createEnemy.js, same poll) - and
+    // the pack takes roles round you: the alpha holds your front, flankers
+    // come at your sides when you're not facing them, the harrier hits and
+    // runs from behind (client enemies/packTactics.js)
     packRange: 25,
     modelStyle: "wolf",
     elementType: "none",
@@ -946,6 +949,16 @@ export const scaledHp = (hp: number) => Math.max(1, Math.round(hp * ENEMY_HP_SCA
 export const ENEMY_EXP_SCALE = 0.36
 export const scaledExp = (exp: number) => Math.max(1, Math.round(exp * ENEMY_EXP_SCALE))
 
+// THE LAST STAND - every enemy breaks and runs once a blow leaves it under its
+// own fleeAt share of its hp: rolled per enemy (and again each respawn - index.ts
+// respawnLater), anywhere from 3% to 10%. Client enemies/morale.js asks for it on
+// that blow, index.ts's "enemyWillFlee" checks it against the real hp.
+export const FLEE_AT_MIN = 0.03
+export const FLEE_AT_MAX = 0.10
+export function rollFleeAt(){
+    return Math.round((FLEE_AT_MIN + Math.random() * (FLEE_AT_MAX - FLEE_AT_MIN)) * 1000) / 1000
+}
+
 function generateEnemies(base: object, total: number, placeId: number, areaSize: number, areaType: string, centerX: number, centerZ: number, minRadius: number, maxRadius: number, keepOut?: (x: number, z: number) => boolean) {
     const half = areaSize / 2
     const enemies = []
@@ -988,6 +1001,7 @@ function generateEnemies(base: object, total: number, placeId: number, areaSize:
             y,
             z,
             origPos: { x, y, z },
+            fleeAt: rollFleeAt(),
         })
     }
 

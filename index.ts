@@ -10,8 +10,9 @@ import { randNumString, randNum } from "./tools/tools"
 import { placesMD } from "./placedetails/places"
 import enemyArray, { OPENWORLD_SLIME_TERRITORY, OPENWORLD_ENEMY_BANDS } from "./recources/enemyDetails"
 import { dungeonWanderTarget } from "./recources/enemiesInDungeon"
-import startingQuests, { createContract, canTakeContract } from "./recources/quests"
-import { generateSlimes, generateFireSlimes, generateElectricSlimes, generateMonoliths, generateDarkSlimes, generateLesserDemons } from "./generate-datas/genenemy"
+import startingQuests, { createContract, canTakeContract, GUILD_HOUSE_PLACE_ID, MAX_CONTRACTS } from "./recources/quests"
+import type { TContract, TRank } from "./recources/quests"
+import { generateSlimes, generateFireSlimes, generateElectricSlimes, generateMonoliths, generateDarkSlimes, generateLesserDemons, rollFleeAt } from "./generate-datas/genenemy"
 import { startingTreasures, respawnOf } from "./recources/treasures"
 import { claimPickup, releasePickup, releaseClaimsOf } from "./recources/pickupClaims"
 import { loadTomeSupply, reserveChest, confirmChest, releaseChest } from "./recources/tomeSupply"
@@ -37,7 +38,9 @@ import { isNearCastle } from "./recources/castles"
 import { isNearWitchTower } from "./recources/witchTowers"
 import { isInSafeSpawnZone, isPlausiblySafe } from "./recources/safeZones"
 import { setupPvp, registerPvpSocket, pvpOnDisconnect, pvpOnPlace, isPartyMates } from "./recources/pvp"
+import { setupRaids, registerRaidSocket, raidOnDisconnect, raidOnPlace, raidOnEnemyKilled } from "./recources/raids"
 import { setupAdmin } from "./admin"
+import { sameGroundRough, dungeonLineOfSight } from "./tools/reach"
 
 export const enemyLengthsInPlace = [
     {   
@@ -124,6 +127,10 @@ type Tplayers = {
     // castle's walls) - nothing targets them or spawns round them while it holds (isPlayerInSafeZone)
     insideSafezone?: { name: string, placeId: number } | null,
     pos: { x: number, y: number, z: number},
+    // the bare terrain's height under them, in the open world (null anywhere else) - their own
+    // client's report alongside pos; how far over it they stand puts them out of the undead's reach
+    // (tools/reach.ts)
+    terrainY?: number | null,
     dirTarg: { x: number, y: number, z: number},
     items: any,
     skills: any[],
@@ -326,6 +333,9 @@ let spawnBotsEnabled = false
 let obstaclesByPlace: Record<number, { x: number, z: number, radius: number }[]> = {}
 
 let tcpEnemies = enemyArray
+// every enemy's last stand (genenemy.ts rollFleeAt, 3-10%) - the generators
+// roll it, this catches the hand-written ones (enemyDetails.ts's village slimes)
+tcpEnemies.forEach(enem => { if(!((enem as any).fleeAt > 0)) (enem as any).fleeAt = rollFleeAt() })
 let quests = startingQuests
 // the village's chests, the dungeons' (treasuresInDungeon.ts) and the open
 // world's hidden places' hoards (hiddenHoards.ts)
@@ -486,6 +496,11 @@ function respawnLater(dead: any){
             _cursed: false,
             _eatingUntil: 0,
             _dodgeCooldownUntil: 0,
+            // a new one - it hasn't run yet, and makes its last stand at its own
+            // fresh 3-10% ("enemyWillFlee", genenemy.ts rollFleeAt)
+            _hasFled: false,
+            _fleeUntil: 0,
+            fleeAt: rollFleeAt(),
         })
         io.emit("enemy-respawned", tcpEnemies)
     }, details.respawnTime)
@@ -564,6 +579,8 @@ function applyDamageToEnemy(data: any): boolean {
         tcpEnemies = tcpEnemies.filter(enemy => enemy._id !== targetId)
         logEnemyKill(enemyTarg, data.playerId)
         respawnLater(enemyTarg)
+        // a raid's monster counts toward clearing its cave (recources/raids.ts)
+        raidOnEnemyKilled(enemyTarg, data.playerId)
     }
     // {...data, ...} is what carries a hit weapon's own effectsWhenHit
     // (client's characterstate.js dealDamageToEnemy, e.g. the Majestic
@@ -591,15 +608,22 @@ function applyDamageToEnemy(data: any): boolean {
 // enemy up close" - not on every single hit's worth of urgency, just
 // whenever the enemy doesn't already have SOME target (same guard the real
 // player path already enforces).
+// an enemy that's just given up on someone ("enemyGiveUp") won't be handed them again this soon
+const GIVE_UP_HOLD_MS = 3000
 function registerTargetIfNone(enemyId: string, targetId: string, dirTarg: any) {
     const enemyTarg = tcpEnemies.find(enem => enem._id === enemyId)
     if(!enemyTarg) return
     if(enemyTarg._targetId) return
     // nobody under the guards' protection (safeZones.ts) becomes a target, nor anyone riding a cart
     if(isPlayerInSafeZone(targetId) || isInvulnerable(targetId)) return
+    // it just gave up on them ("enemyGiveUp") - a sighting already on its way doesn't take them straight back
+    const gaveUp = (enemyTarg as any)._gaveUpOn
+    if(gaveUp && gaveUp.owner === targetId && Date.now() - gaveUp.at < GIVE_UP_HOLD_MS) return
 
     enemyTarg._targetId = targetId
     enemyTarg._dirTarg = dirTarg
+    // caught while running away ("enemyWillFlee") - cornered, the run's over
+    Object.assign(enemyTarg, { _fleeUntil: 0 })
     io.emit("registered-playerAsEnemy", tcpEnemies)
 }
 
@@ -653,6 +677,35 @@ function releaseEnemiesTargeting(deadOwnerId: string){
 // last reported position, with a few units' slack: it's a moment old, and
 // the client only says it's inside once it is.
 const SAFE_ZONE_SLACK = 6
+// the bare terrain under them, from their own client's movement report (sockets/emits.js's
+// terrainUnder) - null away from the open world; an older client that doesn't send it leaves it be
+function noteTerrainUnder(player: Tplayers, data: any){
+    if(!data || !("terrainY" in data)) return
+    player.terrainY = Number.isFinite(data.terrainY) ? data.terrainY : null
+}
+// a target's position as this server has it, if it's a real position: a real player's own reports
+// (a bot's x/z are real, its y isn't - npcBrain.ts's RESTING_Y)
+function targetOf(targetId: string){
+    const target = players.find(pl => pl.owner === targetId)
+    return target?.pos && Number.isFinite(target.pos.x) && Number.isFinite(target.pos.z) ? target : null
+}
+// an enemy's blow, from `at` (where its client says it stands, with its height if it sent it), at
+// targetId - the server's cut of "same ground, nothing between" (tools/reach.ts)
+function blowCanReach(enemy: any, at: any, targetId: string, placeId: number){
+    const target = targetOf(targetId)
+    if(!target || !at) return true
+    if(!dungeonLineOfSight(placeId, at, target.pos)) return false
+    const realHeight = isRealPlayer(target) && !target.owner.startsWith("undead_") && Number.isFinite(target.pos.y)
+    if(!realHeight || !Number.isFinite(at.y)) return true
+    const flat = Math.hypot(target.pos.x - at.x, target.pos.z - at.z)
+    return sameGroundRough(at.y, enemy?.bodyHeight, target.pos.y, flat, placeId === 888)
+}
+// a spell's or a shot's line, from `at` to targetId: not through a dungeon's wall
+function lineToTargetIsClear(at: any, targetId: string, placeId: number){
+    const target = targetOf(targetId)
+    if(!target || !at) return true
+    return dungeonLineOfSight(placeId, at, target.pos)
+}
 function isPlayerInSafeZone(owner: string){
     const pl = players.find(p => p.owner === owner)
     return !!pl && isSafe(pl)
@@ -766,9 +819,154 @@ const undead = createUndeadDirector({
 // duels and parties (recources/pvp.ts) - who is who comes from the live players list
 setupPvp(io as any, () => players as any)
 
+// raids (recources/raids.ts): a cave every ten minutes for whoever signed the muster. Its monsters
+// are ordinary ones in tcpEnemies, in a place of the raid's own
+setupRaids({
+    io: io as any,
+    players: () => players as any,
+    addEnemies: list => {
+        tcpEnemies.push(...list)
+        io.emit("enemy-respawned", tcpEnemies)
+    },
+    clearPlace: placeId => {
+        const gone = tcpEnemies.filter(enemy => enemy.currentPlaceId === placeId)
+        if(!gone.length) return
+        tcpEnemies = tcpEnemies.filter(enemy => enemy.currentPlaceId !== placeId)
+        gone.forEach(enemy => io.emit("enemy-removed", enemy._id))
+    },
+    log,
+})
+
+// ── GUILD CONTRACT CLAIMS FOLLOW THE BAG ─────────────────────────────────────
+// A claim lives only here, in memory. The contract itself is an item in the
+// character's bag (client guildQuest.js questToItem), and nothing kept the two
+// together: a character who died holding one was deleted (permadeath), and the
+// account's next character - same owner id, empty bag - was refused every
+// contract on the board ("You already have a contract") until tcp restarted,
+// while the dead one's contract stayed off the board for everyone.
+// So a claim whose contract is no longer in the owner's bag is let go - checked
+// on every join-world (the bag rides along) and every claim (the client says
+// what it holds) - and a contract in the bag that nobody holds is the owner's
+// again. A claim younger than CLAIM_SETTLE_MS is left alone: the contract only
+// reaches the bag once the claim's answer is back (payForContract), and a
+// double-click's second claim must still be refused.
+const CLAIM_SETTLE_MS = 30_000
+
+// ── THE BOARD NEVER RUNS OUT ─────────────────────────────────────────────────
+// A claimed contract is off the board (the client hides it) until it's turned
+// in, and a holder who never comes back keeps theirs for as long as tcp runs -
+// so the boards ran out, F and E first. Every rank keeps as many OPEN contracts
+// as the board was hung with (quests.ts BOARD_SLOTS, counted off the starting
+// pool): a claim hangs a fresh one in the spot it left - at once for F and E,
+// the ones every new character starts on, after RESTOCK_DELAY_MS for the
+// higher ranks. One handed back while its rank is already full is retired
+// rather than hung twice, and a finished one isn't replaced again (its
+// replacement came when it was claimed).
+const RANKS: TRank[] = ["f", "e", "d", "c", "b", "a", "s"]
+const OPEN_TARGET: Partial<Record<TRank, number>> = Object.fromEntries(RANKS.map(rank =>
+    [rank, startingQuests.filter(q => q.requiredRank.rankLabel === rank).length]))
+// how long a claimed contract's spot stays empty before its replacement goes up
+const RESTOCK_DELAY_MS: Record<TRank, number> = {
+    f: 0, e: 0,
+    d: 60_000, c: 120_000, b: 180_000, a: 300_000, s: 300_000,
+}
+// every spot a marker was first hung in - the jittered grid, so none overlap
+const BOARD_SPOTS = startingQuests.map(q => ({ board: q.board, pos: { ...q.pos } }))
+// a marker is 0.4 wide and 0.6 tall - closer than this is the same spot
+const SAME_SPOT = 0.3
+function openCount(rank: TRank) {
+    return quests.filter(q => !q.claimed && q.requiredRank.rankLabel === rank).length
+}
+function spotTaken(board: string, pos: TContract["pos"], except?: TContract) {
+    return quests.some(q => q !== except && !q.claimed && q.board === board
+        && Math.hypot(q.pos.y - pos.y, q.pos.z - pos.z) < SAME_SPOT)
+}
+/** preferred if nothing open hangs there, else the first free starting spot on that board */
+function freeSpot(board: string, preferred?: TContract["pos"], except?: TContract) {
+    if(preferred && !spotTaken(board, preferred, except)) return { ...preferred }
+    const spot = BOARD_SPOTS.find(s => s.board === board && !spotTaken(board, s.pos, except))
+    return spot ? { ...spot.pos } : null
+}
+/** hangs fresh contracts of a rank until it's back to its count - at most `max` of them */
+function keepBoardStocked(rank: TRank, preferred?: TContract["pos"], max = Infinity) {
+    const target = OPEN_TARGET[rank]
+    if(!target) return
+    for(let hung = 0; hung < max && openCount(rank) < target; hung++){
+        const fresh = createContract(rank, { x: 0, y: 0, z: 0 })
+        if(!fresh) return
+        const spot = freeSpot(fresh.board, preferred)
+        if(!spot) return log(`no free spot on ${fresh.board} for a rank ${rank} contract`)
+        fresh.pos = spot
+        quests.push(fresh)
+        io.emit("quest-spawned", { currentPlaceId: GUILD_HOUSE_PLACE_ID, quest: fresh })
+        log(`rank ${rank} contract ${fresh.questId} hung to keep the board stocked`)
+    }
+}
+/** a contract of this rank left the board - its replacement goes up in that
+ *  spot, now (F, E) or after the rank's RESTOCK_DELAY_MS */
+function restock(rank: TRank, vacated?: TContract["pos"]) {
+    const spot = vacated ? { ...vacated } : undefined
+    const delay = RESTOCK_DELAY_MS[rank] ?? 0
+    if(!delay) return keepBoardStocked(rank, spot)
+    // a timer per contract that left, each hanging at most one - so a second
+    // claim's replacement still waits its own delay. One handed back meanwhile
+    // fills its own gap, and this then finds the rank full
+    setTimeout(() => keepBoardStocked(rank, spot, 1), delay)
+}
+
+function releaseContract(quest: TContract, ownerId: string) {
+    quest.claimed = false
+    quest.claimedBy = null
+    quest.claimedAt = null
+    const rank = quest.requiredRank.rankLabel
+    const target = OPEN_TARGET[rank]
+    if(target && openCount(rank) > target) {
+        // its replacement is already up - retired, not hung twice
+        quests = quests.filter(q => q !== quest)
+        log(`quest ${quest.questId} retired - the board already has its ${target} rank ${rank} contracts`)
+        return
+    }
+    // its old spot may hold a fresh contract by now
+    const spot = freeSpot(quest.board, quest.pos, quest)
+    if(spot) quest.pos = spot
+    // back on the boards, for whoever is in the Guild House now
+    io.emit("quest-cancelled", { ownerId, questId: quest.questId, currentPlaceId: GUILD_HOUSE_PLACE_ID, quest })
+}
+/** the questIds of the guild contracts in a bag (charState.items) */
+function heldContractsOf(items: any[]): string[] {
+    return items.filter(itm => itm?.itemCateg === "quest" && itm.itemId != null).map(itm => String(itm.itemId))
+}
+function settleContractClaims(owner: string, heldContracts: unknown[]) {
+    const held = new Set(heldContracts.map(String))
+    const now = Date.now()
+    // a copy - releaseContract may retire one from quests
+    quests.filter(quest => quest.claimedBy === owner && !held.has(quest.questId)
+        && now - (quest.claimedAt ?? 0) >= CLAIM_SETTLE_MS).forEach(quest => {
+        log(`${owner} no longer holds quest ${quest.questId} - back on the board`)
+        releaseContract(quest, owner)
+    })
+    // never past MAX_CONTRACTS for them
+    let claimed = quests.filter(quest => quest.claimedBy === owner).length
+    const retaken: TContract[] = []
+    for(const quest of quests){
+        if(claimed >= MAX_CONTRACTS) break
+        if(quest.claimed || !held.has(quest.questId)) continue
+        quest.claimed = true
+        quest.claimedBy = owner
+        quest.claimedAt = now
+        claimed++
+        retaken.push(quest)
+        log(`${owner} holds quest ${quest.questId} again`)
+    }
+    // after the loop - restock pushes to quests
+    retaken.forEach(quest => restock(quest.requiredRank.rankLabel, quest.pos))
+}
+
 io.on("connection", (socket: Socket) => {
     // duels and parties between players (recources/pvp.ts)
     registerPvpSocket(socket, safeOn)
+    // the raid muster (recources/raids.ts)
+    registerRaidSocket(socket as any, safeOn)
     safeOn(socket, "join-world", (data, callback) => {
         // join-world fires every time the client loads a new place, not just
         // on first connect (see areascene.js) - so an existing entry for this
@@ -818,6 +1016,9 @@ io.on("connection", (socket: Socket) => {
         magicBlocking: false,
         IsInVulnerable: false,
         socketId: socket.id})
+        // the board's claims follow this character's bag - before the snapshot
+        // below, so it shows them as they now are
+        if(Array.isArray(data.items)) settleContractClaims(data.owner, heldContractsOf(data.items))
         // if (callback) {
         //     callback({socketId: socket.id, placesMD});
         // }
@@ -879,6 +1080,8 @@ io.on("connection", (socket: Socket) => {
         if(data.currentPlace?.placeId === 888) socket.emit("undead-spawned", { undeads: undead.list() })
         // walked out of a duel's arena mid-fight - it's lost (recources/pvp.ts)
         pvpOnPlace(data.owner, data.currentPlace?.placeId)
+        // into the raid's cave, or out of it early (recources/raids.ts)
+        raidOnPlace(socket.id, data.currentPlace?.placeId)
     })
 
     // client's inputMovement.js "v" debug key - flips the module-level
@@ -1208,6 +1411,7 @@ io.on("connection", (socket: Socket) => {
         player.mode = mode
         player.pos = pos
         player.dirTarg = dirTarg
+        noteTerrainUnder(player, data)
 
         // log(`mode: `, player.mode)
         // log(`pos: `, player.pos)
@@ -1225,6 +1429,7 @@ io.on("connection", (socket: Socket) => {
         player.mode = mode
         player.pos = pos
         player.dirTarg = dirTarg
+        noteTerrainUnder(player, data)
 
         // log(`mode: `, player.mode)
         // log(`pos: `, player.pos)
@@ -1242,6 +1447,7 @@ io.on("connection", (socket: Socket) => {
         player.mode = mode
         player.pos = pos
         player.dirTarg = dirTarg
+        noteTerrainUnder(player, data)
 
         // log(`mode: `, player.mode)
         // log(`pos: `, player.pos)
@@ -1280,8 +1486,9 @@ io.on("connection", (socket: Socket) => {
         player.pos.z = pos.z
         player.dirTarg = dirTarg
         io.emit("player-attacked", data)
-        // any undead close in front of the swing may roll out of it or block
-        undead.onPlayerSwing(owner, pos, dirTarg)
+        // any undead close in front of the swing may roll out of it or block -
+        // likelier the more often it's seen this same swing (undead.ts readLevel)
+        undead.onPlayerSwing(owner, pos, dirTarg, animName)
     })
     safeOn(socket, "activate-skill", data => {
         const { ownerId, skill, currentPlaceId } = data
@@ -1376,10 +1583,16 @@ io.on("connection", (socket: Socket) => {
     // QUESTS (guild board)
     safeOn(socket, "emitClaimQuest", data => {
         // rankLabel: the claimer's guild rank, sent by the client (tcp keeps no
-        // ranks) - missing from an older client, which then counts as F
-        const { ownerId, questId, currentPlaceId, rankLabel } = data
+        // ranks) - missing from an older client, which then counts as F.
+        // heldContracts: the questIds of the contracts in the claimer's bag
+        // (settleContractClaims) - missing from an older client, which then
+        // lets go of nothing here (its join-world still does)
+        // my own claims only - what I say I hold can let one go
+        if(!asSelf(socket, data?.ownerId, "emitClaimQuest")) return
+        const { ownerId, questId, currentPlaceId, rankLabel, heldContracts } = data
         const player = players.find(uzr => uzr.owner === ownerId)
         if(!player) return log(`no valid player ${ownerId}`)
+        if(Array.isArray(heldContracts)) settleContractClaims(ownerId, heldContracts)
         const targetQuest = quests.find(q => q.questId === questId)
         if(!targetQuest) return log(`no valid quest ${questId}`)
         if(targetQuest.claimed) {
@@ -1393,31 +1606,36 @@ io.on("connection", (socket: Socket) => {
             io.emit("quest-claim-result", { ownerId, questId, currentPlaceId, success: false, reason: "rank", requiredRank: targetQuest.requiredRank.rankLabel })
             return
         }
-        // one contract per player - the client checks its own inventory first,
+        // MAX_CONTRACTS per player - the client checks its own inventory first,
         // this is what holds if it didn't
-        if(quests.some(q => q.claimedBy === ownerId)) {
-            log(`${ownerId} already holds a contract, rejecting quest ${questId}`)
-            io.emit("quest-claim-result", { ownerId, questId, currentPlaceId, success: false, reason: "hasContract" })
+        if(quests.filter(q => q.claimedBy === ownerId).length >= MAX_CONTRACTS) {
+            log(`${ownerId} already holds ${MAX_CONTRACTS} contracts, rejecting quest ${questId}`)
+            io.emit("quest-claim-result", { ownerId, questId, currentPlaceId, success: false, reason: "hasContract", max: MAX_CONTRACTS })
             return
         }
         targetQuest.claimed = true
         targetQuest.claimedBy = ownerId
+        targetQuest.claimedAt = Date.now()
         log(`${ownerId} claimed quest ${questId}`)
         io.emit("quest-claim-result", { ownerId, questId, currentPlaceId, success: true, quest: targetQuest })
+        // a fresh one goes up in the spot it left - F and E at once, the rest after a while
+        restock(targetQuest.requiredRank.rankLabel, targetQuest.pos)
     })
     safeOn(socket, "emitCancelQuest", data => {
-        const { ownerId, questId, currentPlaceId } = data
+        if(!asSelf(socket, data?.ownerId, "emitCancelQuest")) return
+        const { ownerId, questId } = data
         const targetQuest = quests.find(q => q.questId === questId)
         if(!targetQuest) return log(`no valid quest ${questId}`)
-        targetQuest.claimed = false
-        targetQuest.claimedBy = null
+        // only the holder hands it back (it let anyone free anyone's contract)
+        if(targetQuest.claimedBy && targetQuest.claimedBy !== ownerId) return log(`${ownerId} can't cancel quest ${questId} - ${targetQuest.claimedBy} holds it`)
         log(`${ownerId} cancelled quest ${questId}`)
-        io.emit("quest-cancelled", { ownerId, questId, currentPlaceId, quest: targetQuest })
+        releaseContract(targetQuest, ownerId)
     })
     // fired once the player turns the finished quest in (client already
     // checked completion and granted the reward) - this just retires it from
-    // the board's pool for good and hangs a new contract of the same rank in
-    // its spot, so each board keeps its mix of ranks (quests.ts's BOARD_SLOTS)
+    // the board's pool for good. Its replacement went up (or is on its way)
+    // when it was claimed (restock), so each board keeps its mix of ranks
+    // (quests.ts's BOARD_SLOTS)
     safeOn(socket, "emitCompleteQuest", data => {
         const { ownerId, questId, currentPlaceId } = data
         const targetQuest = quests.find(q => q.questId === questId)
@@ -1426,11 +1644,8 @@ io.on("connection", (socket: Socket) => {
         quests = quests.filter(q => q.questId !== questId)
         log(`${ownerId} completed quest ${questId}`)
 
-        const newQuest = createContract(targetQuest.requiredRank.rankLabel, targetQuest.pos)
-        if(newQuest){
-            quests.push(newQuest)
-            io.emit("quest-spawned", { currentPlaceId, quest: newQuest })
-        }
+        // only one turned in straight off the board, never claimed, leaves a gap
+        if(!targetQuest.claimed) restock(targetQuest.requiredRank.rankLabel, targetQuest.pos)
     })
 
     //enemy related
@@ -1710,6 +1925,12 @@ io.on("connection", (socket: Socket) => {
         // a swing still in flight at someone now under the guards'
         // protection (safeZones.ts), or riding a cart - dropped, and it doesn't re-take them
         if(isPlayerInSafeZone(data.targetId) || isInvulnerable(data.targetId)) return
+        // out of its reach (tools/reach.ts, 2026-11-30): up on a floor above it, a ledge, the bridge
+        // over a chasm - its blow can't land there, so it isn't relayed (nobody sees a swing that
+        // hits them through a ceiling). Only a real player's height is real (a bot's is a resting
+        // number - npcBrain.ts), and only when the attacking client said how high the enemy stands.
+        // And never through a dungeon's wall. The target's own client checks it properly as it lands
+        if(!blowCanReach(exist, pos, data.targetId, data.currentPlaceId)) return
         tcpEnemies.forEach(enem => {
             if(data._id === enem._id){
                 enem._targetId = data.targetId
@@ -1793,6 +2014,8 @@ io.on("connection", (socket: Socket) => {
         if(!exist || exist.hp <= 0) return io.emit("enemy-removed", data._id)
         // nothing is cast at someone riding a cart
         if(isInvulnerable(data.targetId)) return
+        // nor through a dungeon's wall (tools/reach.ts) - the clients ask the physics world everywhere
+        if(!lineToTargetIsClear(pos, data.targetId, data.currentPlaceId)) return
         tcpEnemies.forEach(enem => {
             if(data._id === enem._id){
                 enem._targetId = data.targetId
@@ -1817,6 +2040,10 @@ io.on("connection", (socket: Socket) => {
         if(!enem.rangeAtkDetails) return
         // no bolt or fireball reaches someone riding a cart
         if(isInvulnerable(data.targetId)) return
+        // nor through a dungeon's wall - from where its client says it stands, else where this
+        // server last had it (tools/reach.ts)
+        const shotFrom = data.pos && Number.isFinite(data.pos.x) && Number.isFinite(data.pos.z) ? data.pos : { x: enem.x, z: enem.z }
+        if(!lineToTargetIsClear(shotFrom, data.targetId, data.currentPlaceId)) return
         const now = Date.now()
         if(enem._rangeAtkCooldownUntil && now < enem._rangeAtkCooldownUntil) return
         enem._rangeAtkCooldownUntil = now + RANGE_ATTACK_MIN_GAP_MS
@@ -1844,6 +2071,21 @@ io.on("connection", (socket: Socket) => {
         })
     })
     safeOn(socket, "registerPlayerAsEnemy", data => registerTargetIfNone(data._id, data.targetId, data.dirTarg))
+    // an enemy giving up on someone it can't get at - up on a floating stone, a ledge, a floor above,
+    // the far side of a wall (client enemies/createEnemy.js's GIVING UP, enemies/reach.js): it stops
+    // waiting under them and goes back to its own business. Only the one it was after says so (their
+    // own client decides it), and only of an enemy still after them; everyone hears it the way a
+    // target is taken up or let go, "registered-playerAsEnemy"
+    safeOn(socket, "enemyGiveUp", data => {
+        if(!asSelf(socket, data?.targetId, "enemyGiveUp")) return
+        const enem: any = tcpEnemies.find(e => e._id === data._id)
+        if(!enem || enem._targetId !== data.targetId) return
+        enem._targetId = false
+        enem._isMoving = false
+        enem._attacking = false
+        enem._gaveUpOn = { owner: data.targetId, at: Date.now() }
+        io.emit("registered-playerAsEnemy", tcpEnemies)
+    })
     // stepped into a safe zone's box (client tools/safeZones.js) - every
     // enemy after them lets them go, and the fog's dead give up on them
     safeOn(socket, "enter-safe-zone", data => {
@@ -1929,6 +2171,8 @@ io.on("connection", (socket: Socket) => {
         
     })
     safeOn(socket, "disconnect", () => {
+        // off the raid muster, out of a raid (recources/raids.ts)
+        raidOnDisconnect(socket.id)
         const thePlayer = players.find(player => player.socketId === socket.id)
         if(thePlayer) {
             watchLeave(thePlayer.owner)
@@ -1967,7 +2211,33 @@ io.on("connection", (socket: Socket) => {
     safeOn(socket, "enemyWillDock", data => {
         const enem: any = tcpEnemies.find(e => e._id === data._id)
         if(!enem?.dockChance || enem._disabled) return
-        socket.broadcast.emit("enemy-dock", { _id: enem._id, currentPlaceId: enem.currentPlaceId })
+        // read: it ducked because it had learned that swing (client readMemory.js)
+        socket.broadcast.emit("enemy-dock", { _id: enem._id, currentPlaceId: enem.currentPlaceId, read: !!data.read })
+    })
+    // an enemy's last stand (genenemy.ts's fleeAt - every enemy's own 3-10% of
+    // its hp; client enemies/morale.js asks, on the client whose blow it was).
+    // Only once it really is that low, and once a life: it drops whoever it was
+    // after and runs for (x, z) - the wander tick leaves it be for FLEE_MS,
+    // nothing re-targets it but someone catching it (registerTargetIfNone,
+    // which ends the run).
+    safeOn(socket, "enemyWillFlee", data => {
+        const enem: any = tcpEnemies.find(e => e._id === data?._id)
+        if(!enem || !(enem.fleeAt > 0) || enem._disabled || enem._hasFled || !(enem.hp > 0)) return
+        if(enem.hp > enem.maxHp * enem.fleeAt) return
+        const x = Number(data.x)
+        const z = Number(data.z)
+        if(!Number.isFinite(x) || !Number.isFinite(z)) return
+        // a run, not a teleport - enem.x/z is a chase report or two old, hence the slack
+        if(Math.hypot(x - enem.x, z - enem.z) > FLEE_MAX_DIST) return
+        enem._hasFled = true
+        enem._fleeUntil = Date.now() + FLEE_MS
+        enem._targetId = false
+        enem._isMoving = false
+        enem._attacking = false
+        enem._eatingUntil = 0
+        enem.x = x
+        enem.z = z
+        io.emit("enemy-fled", { _id: enem._id, currentPlaceId: enem.currentPlaceId, x, z })
     })
     // lesserdemon's own "teleport in near you instead of chasing" (see
     // genenemy.ts's lesserDemonBase, actionType "teleporting", and
@@ -2019,6 +2289,10 @@ const EAT_CHANCE = 0.15
 const EAT_MIN_MS = 4000
 const EAT_MAX_MS = 9000
 const DODGE_COOLDOWN_MS = 3000
+// "enemyWillFlee" - client enemies/morale.js's FLEE_MS, and how far its run may
+// reach (its FLEE_MAX_DIST plus a stale chase report's worth)
+const FLEE_MS = 6000
+const FLEE_MAX_DIST = 60
 // one ranged attack in flight per enemy - its target's client paces them
 // (rangeAttack.js's cooldown); this only drops a double
 const RANGE_ATTACK_MIN_GAP_MS = 1500
@@ -2036,6 +2310,8 @@ setInterval(() => {
         }
         // bound (skill.enemyBind) - leave it alone
         if(enem._disabled) return
+        // running away ("enemyWillFlee") - no stroll until it's clear
+        if(((enem as any)._fleeUntil ?? 0) > now) return
         // mid-meal - stays put, no wander order until it's done
         if(enem._eatingUntil && now < enem._eatingUntil) return
 

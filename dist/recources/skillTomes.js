@@ -18,7 +18,7 @@ exports.TOME_SKILLS = [
     ["burstshots", "Burst Shots", 3], ["disintegration", "Disintegration", 3], ["mjolnir", "Mjolnir", 3],
     ["wellspring", "Wellspring", 3], ["purification", "Purification", 3], ["crescenthowl", "Crescent Howl", 3],
     ["shadowlegion", "Shadow Legion", 3], ["chainsofdawn", "Chains of Dawn", 3], ["stormwyrm", "Storm Wyrm", 3],
-    ["mirrorveil", "Mirror Veil", 3], ["sanctum", "Sanctum of Ruin", 3],
+    ["mirrorveil", "Mirror Veil", 3], ["sanctum", "Sanctum of Ruin", 3], ["excalibur", "Excalibur", 3],
     ["astralrain", "Astral Rain", 4], ["darkorb", "Dark Orb", 4], ["multicast", "Multicast", 4],
     ["massivedisintegration", "Massive Disintegration", 4], ["meteor", "Meteor", 4], ["thunderclap", "Thunderclap", 4],
     ["singularity", "Singularity", 4], ["zerohour", "Zero Hour", 4],
