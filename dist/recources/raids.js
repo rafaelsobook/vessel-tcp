@@ -21,9 +21,15 @@
 //                              go, and the chests nobody opened
 //   "raid-leave" { n }      walks out early
 //
+// A CROSSING (a theme in COURSES - "skysea", the client's scenes/skySeaPlace.js) has no cave and no monsters: no
+// layout comes, the gathering ends in the way opening ("raid-progress" { woke, course }), and each raider who stands
+// on the goal says so - "raid-goal" { n }. Where the server last heard they were (index.ts "emitLoc" sets player.pos)
+// must be on it, and no sooner than the course's minMs after it opened: then their own "raid-over" (cleared, their
+// spoils, their place) and the others hear who got across. Whoever's still out there when the time goes gets "time".
+//
 // Nothing here trusts a payload's "who am I": a signer is the socket that signed.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.raidSpoilsHidden = exports.isRaidPlace = exports.raidPlaceOf = exports.raidSeedOf = exports.raidStartOf = exports.raidNumberAt = exports.RAID_THEMES = exports.RAID_PLACE_BASE = exports.RAID_LENGTH_MS = exports.RAID_EVERY_MS = void 0;
+exports.raidSpoilsHidden = exports.isCourse = exports.isRaidPlace = exports.raidPlaceOf = exports.raidSeedOf = exports.raidStartOf = exports.raidNumberAt = exports.RAID_THEMES = exports.RAID_PLACE_BASE = exports.RAID_LENGTH_MS = exports.RAID_EVERY_MS = void 0;
 exports.raidThemeOf = raidThemeOf;
 exports.setupRaids = setupRaids;
 exports.raidOnEnemyKilled = raidOnEnemyKilled;
@@ -51,9 +57,19 @@ const CALM_MS = 6000;
 // boss's keepScale, genenemy.ts)
 const BOSS_SCALE = 1.35;
 const SPOT_BOUND = 400;
+// MINING NOISE (the user, 2026-12-11): a pick on a cave crystal rings through the rock - every blow
+// a raider lands ("raid-dig", components/caveCrystals.js) has a NOISE_CHANCE of rousing one more of
+// whatever lives in the nearest chamber, NOISE_POWER times as strong (hp and damage), and it comes
+// for the miner. Rolled here, not on the client. A raider is heard at most once per NOISE_GAP_MS,
+// and no more than NOISE_MAX_ALIVE roused ones live in a cave at once
+const NOISE_CHANCE = 0.2;
+const NOISE_POWER = 2;
+const NOISE_GAP_MS = 700;
+const NOISE_MAX_ALIVE = 8;
 // the rotation (the client's raidData.js RAID_THEMES, same order)
 // (the scorpion nests - emberpit on - each its own scorpion master, client enemies/scorpionBoss.js)
-exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden", "emberpit", "voidhollow", "stormnest", "stonebrood", "gildedhive"];
+// (skysea, the sky crossing, joined last - a new length reshuffles every raid from then on: deploy with the client)
+exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden", "emberpit", "voidhollow", "stormnest", "stonebrood", "gildedhive", "skysea"];
 // ── the clock's arithmetic (mirrored in the client's raids/raidData.js) ───────────────────
 function mulberry(seed) {
     let a = seed >>> 0;
@@ -126,7 +142,14 @@ const ROSTERS = {
         boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("rockscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1, bossDn: "The Old Carapace" },
     gildedhive: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
         boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("majesticscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Gilded Sovereign" },
+    // a crossing - nothing to fight (COURSES)
+    skysea: { tier: 2, perSpot: 0, packs: [], boss: () => [], bossHp: 1, bossDn: "The Far Rock" },
 };
+const COURSES = {
+    skysea: { goal: { x: 0, z: -680, r: 24, minY: 14 }, minMs: 90000 },
+};
+const isCourse = (theme) => !!COURSES[theme];
+exports.isCourse = isCourse;
 // what a cleared raid pays each raider, in bronze (gold is rare - never more than a handful of silver's worth)
 const SPOILS_BRONZE = [0, 40, 60, 80, 100];
 // UNKNOWN SPOILS - about one raid in three, the panel can't say what it pays (raidSpoilsHidden, the
@@ -153,7 +176,8 @@ const brief = (s) => ({ owner: s.owner, name: s.name, lvl: s.lvl });
 const rosterOf = () => [...muster.values()].map(brief);
 const say = (text) => hooks.log?.(`[raid] ${text}`);
 const toRaid = (raid, event, data) => raid.members.forEach(m => hooks.io.to(m.socketId).emit(event, data));
-const raidOfSocket = (socketId) => [...live.values()].find(raid => !raid.over && [...raid.members.values()].some(m => m.socketId === socketId));
+// (not one they've finished - a crossing's, where each is done when they reach the far end)
+const raidOfSocket = (socketId) => [...live.values()].find(raid => !raid.over && [...raid.members.values()].some(m => m.socketId === socketId && !m.done));
 function setupRaids(theHooks) {
     hooks = theHooks;
     nowMs = theHooks.now ?? (() => Date.now());
@@ -187,6 +211,14 @@ function tick() {
             return;
         if (now >= raid.endsAt)
             return finish(raid, "time");
+        if (COURSES[raid.theme]) {
+            // a crossing: the way opens when the gathering's done; it's over when everyone still in it is across
+            if (!raid.spawned && raid.wakeAt != null && now >= raid.wakeAt)
+                openCourse(raid);
+            if (raid.spawned && raid.members.size && [...raid.members.values()].every(m => m.done))
+                finish(raid, "cleared");
+            return;
+        }
         // the cave wakes
         if (!raid.spawned && raid.layout && raid.wakeAt != null && now >= raid.wakeAt)
             spawn(raid, raid.layout);
@@ -219,7 +251,8 @@ function begin(n) {
         n, theme: raidThemeOf(n), seed: (0, exports.raidSeedOf)(n), placeId: (0, exports.raidPlaceOf)(n), startsAt, endsAt: startsAt + exports.RAID_LENGTH_MS,
         members: new Map(going.map(s => [s.socketId, { ...s, kills: 0, arrived: false }])),
         spawned: false, total: 0, kills: 0, bossId: null, bossDown: false, over: false,
-        layout: null, firstIn: null, wakeAt: null, raiders: 0, caches: [], chests: 0,
+        layout: null, firstIn: null, wakeAt: null, raiders: 0, caches: [], chests: 0, noise: new Set(),
+        wokeAt: null, finishers: [],
     };
     live.set(n, raid);
     // a place left over from 9000 raids ago, or a restart: nothing of its own stands there
@@ -232,6 +265,8 @@ function finish(raid, result) {
     if (raid.over)
         return;
     raid.over = true;
+    if (COURSES[raid.theme])
+        return finishCourse(raid, result);
     const members = [...raid.members.values()];
     const best = members.slice().sort((a, b) => b.kills - a.kills)[0];
     const tier = ROSTERS[raid.theme].tier;
@@ -249,6 +284,56 @@ function finish(raid, result) {
     hooks.clearTreasures?.(raid.placeId);
     // kept a little while: a late "raid-leave" or a kill in flight finds it, and does nothing
     setTimeout(() => live.delete(raid.n), 60000);
+}
+// ── A CROSSING ──────────────────────────────────────────────────────────────────────────────
+const finishersOf = (raid) => raid.finishers.map(f => ({ owner: f.owner, name: f.name, ms: f.ms, kills: 0 }));
+function openCourse(raid) {
+    raid.raiders = Math.max(1, arrivedCount(raid));
+    raid.spawned = true;
+    raid.wokeAt = nowMs();
+    say(`#${raid.n} ${raid.theme} opens for ${raid.raiders}`);
+    toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: 0, bossDown: false, woke: true, course: true, raiders: raid.raiders });
+}
+// whoever got across had theirs then ("raid-goal"); the time's run out on the rest
+function finishCourse(raid, result) {
+    const members = [...raid.members.values()];
+    say(`#${raid.n} ${raid.theme} over: ${result}, ${raid.finishers.length} across of ${raid.raiders || members.length}`);
+    const shared = {
+        n: raid.n, result: "time", kills: 0, total: 0, bossDown: false, place: null,
+        ms: Math.min(exports.RAID_LENGTH_MS, nowMs() - (raid.wokeAt ?? raid.startsAt)), raiders: raid.raiders || members.length, tally: finishersOf(raid),
+    };
+    if (result !== "empty")
+        members.filter(m => !m.done).forEach(m => hooks.io.to(m.socketId).emit("raid-over", { ...shared, spoils: null }));
+    setTimeout(() => live.delete(raid.n), 60000);
+}
+/** A raider says they're on a crossing's goal (registerRaidSocket "raid-goal"): true when it holds. */
+function reachGoal(raid, socketId, player) {
+    const course = COURSES[raid.theme];
+    const me = raid.members.get(socketId);
+    if (!course || !me || raid.over || !raid.spawned || !me.arrived || me.done)
+        return false;
+    const t = nowMs();
+    if (raid.wokeAt == null || t - raid.wokeAt < course.minMs) {
+        say(`#${raid.n} ${me.name} claims the goal ${Math.round((t - (raid.wokeAt ?? t)) / 1000)} s after it opened - too soon`);
+        return false;
+    }
+    const pos = player?.pos;
+    if (!pos || player?.currentPlace?.placeId !== raid.placeId || ![pos.x, pos.y, pos.z].every(v => Number.isFinite(v)))
+        return false;
+    if (Math.hypot(pos.x - course.goal.x, pos.z - course.goal.z) > course.goal.r || pos.y < course.goal.minY) {
+        say(`#${raid.n} ${me.name} claims the goal from ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}, ${pos.z.toFixed(1)} - not on it`);
+        return false;
+    }
+    me.done = true;
+    const ms = t - raid.wokeAt;
+    raid.finishers.push({ owner: me.owner, name: me.name, ms });
+    const place = raid.finishers.length;
+    say(`#${raid.n} ${me.name} crosses - ${place} in ${Math.round(ms / 1000)} s`);
+    hooks.io.to(socketId).emit("raid-over", { n: raid.n, result: "cleared", kills: 0, total: 0, bossDown: false, ms, place,
+        raiders: raid.raiders, tally: finishersOf(raid), spoils: rollSpoils(raid.n, ROSTERS[raid.theme].tier) });
+    raid.members.forEach(m => { if (m.socketId !== socketId)
+        hooks.io.to(m.socketId).emit("raid-progress", { n: raid.n, finished: place, place, by: me.name }); });
+    return true;
 }
 // the monsters, where the first raider's cave says its chambers are
 function spawn(raid, spots) {
@@ -313,6 +398,7 @@ function raidOnEnemyKilled(enemy, killerOwner) {
     if (!raid || raid.over)
         return;
     raid.kills++;
+    raid.noise.delete(enemy._id);
     const killer = [...raid.members.values()].find(m => m.owner === killerOwner);
     if (killer)
         killer.kills++;
@@ -371,7 +457,9 @@ function registerRaidSocket(socket, safeOn) {
             mine: muster.has(socket.id),
             live: mine ? { n: mine.n, theme: mine.theme, seed: mine.seed, placeId: mine.placeId, startsAt: mine.startsAt, endsAt: mine.endsAt,
                 kills: mine.kills, total: mine.total, bossDown: mine.bossDown, roster: [...mine.members.values()].map(brief),
-                arrived: arrivedCount(mine), expected: mine.members.size, wakeAt: mine.spawned ? null : mine.wakeAt, bossId: mine.bossId, raiders: mine.raiders } : null,
+                arrived: arrivedCount(mine), expected: mine.members.size, wakeAt: mine.spawned ? null : mine.wakeAt, bossId: mine.bossId, raiders: mine.raiders,
+                // a crossing: whether its way is open, and how many are across
+                ...(COURSES[mine.theme] ? { opened: mine.spawned, finished: mine.finishers.length } : {}) } : null,
         };
     };
     safeOn(socket, "raid-hello", () => socket.emit("raid-state", state()));
@@ -402,7 +490,7 @@ function registerRaidSocket(socket, safeOn) {
     });
     safeOn(socket, "raid-layout", data => {
         const raid = live.get(Number(data?.n));
-        if (!raid || raid.over || raid.spawned || raid.layout || !raid.members.has(socket.id))
+        if (!raid || raid.over || raid.spawned || raid.layout || !raid.members.has(socket.id) || COURSES[raid.theme])
             return;
         const spots = (Array.isArray(data?.spots) ? data.spots : [])
             // r: how far round the spot there's floor (1.2 - 4.5 m; a tunnel is narrow)
@@ -421,6 +509,66 @@ function registerRaidSocket(socket, safeOn) {
         raid.layout = spots;
         if (raid.wakeAt != null && nowMs() >= raid.wakeAt)
             spawn(raid, spots);
+    });
+    // a pick landed on a cave crystal (see NOISE_CHANCE)
+    safeOn(socket, "raid-dig", data => {
+        const raid = raidOfSocket(socket.id);
+        const me = raid?.members.get(socket.id);
+        if (!raid || !me || !me.arrived || raid.over || !raid.spawned || !raid.layout?.length)
+            return;
+        const t = nowMs();
+        if (t - (me.lastDig ?? 0) < NOISE_GAP_MS)
+            return;
+        me.lastDig = t;
+        const x = Number(data?.x), y = Number(data?.y), z = Number(data?.z);
+        if (![x, y, z].every(v => Number.isFinite(v) && Math.abs(v) <= SPOT_BOUND))
+            return;
+        if (Math.random() >= NOISE_CHANCE || raid.noise.size >= NOISE_MAX_ALIVE)
+            return;
+        // the chamber it rings through, and what lives there (spawn's own pack for that spot - the
+        // master's hall has its guard's kind)
+        const spots = raid.layout;
+        let i = 0;
+        spots.forEach((spot, k) => { if (Math.hypot(spot.x - x, spot.y - y, spot.z - z) < Math.hypot(spots[i].x - x, spots[i].y - y, spots[i].z - z))
+            i = k; });
+        const spot = spots[i];
+        const roster = ROSTERS[raid.theme];
+        const pack = i === spots.length - 1 ? roster.packs[0] : roster.packs[i % roster.packs.length];
+        const enemy = pack(1, raid.placeId, spot.x, spot.z, spot.r * 1.2)[0];
+        if (!enemy)
+            return;
+        enemy.y = spot.y;
+        enemy.origPos = { x: enemy.x, y: spot.y, z: enemy.z };
+        enemy.raidSpot = { x: spot.x, z: spot.z, r: spot.r };
+        enemy.respawnDetails = { ...(enemy.respawnDetails ?? {}), willRespawn: false };
+        enemy.raid = raid.n;
+        enemy.roused = true;
+        // as tough as the cave's own (sized to who came in), twice over - and hits twice as hard
+        const scale = (1 + 0.3 * (Math.max(1, raid.raiders) - 1)) * NOISE_POWER;
+        if (typeof enemy.maxHp === "number") {
+            enemy.maxHp = Math.round(enemy.maxHp * scale);
+            enemy.hp = enemy.maxHp;
+        }
+        if (enemy.stats)
+            enemy.stats = { ...enemy.stats,
+                ...(typeof enemy.stats.dmg === "number" ? { dmg: enemy.stats.dmg * NOISE_POWER } : {}),
+                ...(typeof enemy.stats.magDmg === "number" ? { magDmg: enemy.stats.magDmg * NOISE_POWER } : {}) };
+        raid.noise.add(enemy._id);
+        raid.total++;
+        hooks.addEnemies([enemy]);
+        say(`#${raid.n} ${me.name}'s pick rouses a ${enemy.dn ?? enemy.name} (${raid.noise.size} roused)`);
+        toRaid(raid, "raid-noise", { n: raid.n, x, y, z, owner: me.owner, name: me.name, enemyId: enemy._id, dn: enemy.dn ?? enemy.name });
+        toRaid(raid, "raid-progress", { n: raid.n, kills: raid.kills, total: raid.total, bossDown: raid.bossDown });
+        // once every client has it built
+        setTimeout(() => { if (!raid.over)
+            hooks.hunt?.(enemy._id, me.owner, { x, y, z }); }, 400);
+    });
+    // standing on a crossing's goal (see COURSES)
+    safeOn(socket, "raid-goal", data => {
+        const raid = live.get(Number(data?.n));
+        if (!raid || !COURSES[raid.theme])
+            return;
+        reachGoal(raid, socket.id, known());
     });
     safeOn(socket, "raid-leave", () => {
         const raid = raidOfSocket(socket.id);

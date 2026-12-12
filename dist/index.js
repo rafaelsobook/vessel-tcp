@@ -641,6 +641,18 @@ const undead = (0, undead_1.createUndeadDirector)({
         tcpEnemies = tcpEnemies.filter(enemy => enemy.currentPlaceId !== placeId);
         gone.forEach(enemy => io.emit("enemy-removed", enemy._id));
     },
+    // a monster a miner's noise roused, set on them (as a hunt is - startHunt)
+    hunt: (enemyId, owner, at) => {
+        const enemy = tcpEnemies.find(enem => enem._id === enemyId);
+        if (!enemy)
+            return;
+        registerTargetIfNone(enemyId, owner, at);
+        if (enemy._targetId !== owner)
+            return;
+        enemy._isMoving = true;
+        enemy._attacking = false;
+        io.emit("enemy-chasing", { currentPlaceId: enemy.currentPlaceId, _id: enemyId, targetId: owner, actionType: enemy.actionType });
+    },
     // its chests, at the cave's dead ends (recources/raidCaches.ts) - world treasures like any other
     // while the raid lasts, opened the same way ("claimPickup", "removeTreasure")
     addTreasures: list => {
