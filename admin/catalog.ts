@@ -7,7 +7,7 @@ import {
 import { MUSHROOM_LIBRARY } from "../recources/mushroomLibrary"
 import { VEINS, oreColor } from "../recources/ores"
 import { createSwordTreasure } from "../recources/treasures"
-import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot, darkslimeCoreLoot, orangelithCoreLoot, celestineOreLoot } from "../recources/coreDetails"
+import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot, darkslimeCoreLoot, orangelithCoreLoot, celestineOreLoot, straywolfCoreLoot, ghostCoreLoot, lesserdemonCoreLoot, icescorpionCoreLoot, vargothCoreLoot, zarethCoreLoot, morvaneCoreLoot, skallgrimCoreLoot } from "../recources/coreDetails"
 import { beastMeatLoot, wolfRibLoot } from "../recources/meatLoots"
 import { DUNGEONS } from "../recources/dungeonLayouts"
 import { floorPlan } from "./geo"
@@ -144,6 +144,14 @@ export const ITEM_PRESETS: ItemPreset[] = [
     { key: "core:electricslime", label: "Electric slime core", build: fresh(electricslimeCoreLoot) },
     { key: "core:darkslime", label: "Dark slime core", build: fresh(darkslimeCoreLoot) },
     { key: "core:orangelith", label: "Orange lith core", build: fresh(orangelithCoreLoot) },
+    { key: "core:straywolf", label: "Stray wolf core", build: fresh(straywolfCoreLoot) },
+    { key: "core:ghost", label: "Ghost core", build: fresh(ghostCoreLoot) },
+    { key: "core:icescorpion", label: "Frost scorpion core", build: fresh(icescorpionCoreLoot) },
+    { key: "core:lesserdemon", label: "Lesser demon core", build: fresh(lesserdemonCoreLoot) },
+    { key: "core:vargoth", label: "Vargoth core", build: fresh(vargothCoreLoot) },
+    { key: "core:zareth", label: "Zareth core", build: fresh(zarethCoreLoot) },
+    { key: "core:morvane", label: "Morvane core", build: fresh(morvaneCoreLoot) },
+    { key: "core:skallgrim", label: "Skallgrim core", build: fresh(skallgrimCoreLoot) },
     { key: "celestineore", label: "Celestine ore", build: fresh(celestineOreLoot) },
 ]
 

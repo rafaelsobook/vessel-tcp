@@ -1,5 +1,5 @@
 import { randNumString } from "../tools/tools"
-import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot, darkslimeCoreLoot, celestineOreLoot, orangelithCoreLoot } from "../recources/coreDetails"
+import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot, darkslimeCoreLoot, celestineOreLoot, orangelithCoreLoot, straywolfCoreLoot, ghostCoreLoot, lesserdemonCoreLoot, icescorpionCoreLoot, vargothCoreLoot, zarethCoreLoot, morvaneCoreLoot, skallgrimCoreLoot } from "../recources/coreDetails"
 import { isNearCastle } from "../recources/castles"
 import { isNearWitchTower } from "../recources/witchTowers"
 import { isInSafeSpawnZone } from "../recources/safeZones"
@@ -415,13 +415,10 @@ const lesserDemonBase = {
         { effectType: 'spdrain', chance: 10, permanent: false, dn: 'SP Drained', spcost: 20, hpcost: 0, mpcost: 0, hungercost: 4, energycost: 0 },
     ],
     titles: [],
-    // shadowbolt (skillsData.js - dark, projectileStyle "bolt", a particle
-    // trail with no mesh/material for fireEnemySkillProjectile's own cached
-    // InstancedMesh box to fight - see that function's own comment on why
-    // "lightning"/"halo" specifically would silently fail there) - resolved
-    // client-side via SKILLS_BY_NAME, same generic det.skills-driven
-    // casting interval every other skill-casting enemy already uses
-    skills: ['shadowbolt'],
+    // no skills of its own any more: a boss's attacks (client enemies/demonBoss.js, user 2026-12-10) -
+    // rays out of its mouth, thorns out of the floor, and below 60% of its life the doom circle. They
+    // ride the same enemyWillCastSkill relay a skill does (skillName demonzoltraak/demonthorns/demondoom)
+    skills: [],
     aptitude: ['dark'],
     blessings: [],
     status: [],
@@ -429,15 +426,10 @@ const lesserDemonBase = {
     monsSoul: 2,
     race: "monster",
     characterType: "enemy",
-    // "teleporting" not "chasing" - this enemy never walks toward its
-    // target at all (renderer.js's own movement loop only actually
-    // translates an enemy forward when det.actionType === "chasing", a
-    // guard added specifically for this). Instead it teleports in near
-    // whoever it's decided to approach (client/src/enemies/createEnemy.js's
-    // own lesserdemon-only teleport interval: telegraphs with a magic
-    // circle, teleports a beat later close enough to melee) rather than
-    // covering the distance on foot.
-    actionType: "teleporting",
+    // "stationary" - it never walks toward anyone, and no longer blinks in next to them either: it
+    // holds its dais and fights from it (client enemies/demonBoss.js). renderer.js only walks an enemy
+    // forward when its actionType is "chasing", so anything else stands still
+    actionType: "stationary",
     _isMoving: false,
     _targetId: false as string | false,
     _dirTarg: { x: 0, y: 0, z: 0 },
@@ -448,7 +440,7 @@ const lesserDemonBase = {
     weaponBlocking: false,
     magicBlocking: false,
     IsInVulnerable: false,
-    loots: [simpleCoreLoot],
+    loots: [lesserdemonCoreLoot],
     respawnDetails: {
         willRespawn: true,
         respawnTime: 5000 * 1000,
@@ -548,7 +540,7 @@ const ghostBase = {
     weaponBlocking: false,
     magicBlocking: false,
     IsInVulnerable: false,
-    loots: [simpleCoreLoot],
+    loots: [ghostCoreLoot],
     // between slimeBase's 10s and monolithBase's 30s - a graveyard "elite",
     // not a trash mob, but still a themed area meant to be farmed a bit
     respawnDetails: {
@@ -640,8 +632,216 @@ const iceScorpionBase = {
     skin: "crystal",
     titles: ['frost scorpion'],
     aptitude: ['water'],
-    loots: [celestineOreLoot],
+    loots: [icescorpionCoreLoot, celestineOreLoot],
 }
+
+// THE SCORPIONS - modelStyle "scorpion" (models/monsters/scorpion.glb: idle1/running1/attack1/attack2/
+// attack3/hit1/death). ONE rig, seven skins, seven enemies (images/textures/enemy/scorpion/<name>.jpg -
+// createMonsterMaterial's convention): the ant scorpion is the common one, the way the stray wolf is to the
+// standing wolves - a quarter of the size, in packs - and the other six are bosses, each with its own
+// element and its own attacks (the client's enemies/scorpionBoss.js plays them: what each one's sting does
+// to you, and the skills it casts through "enemyWillCastSkill").
+//
+// The rig is BIG as exported - 8.5 m tall with its tail up, 11 m long, the claws 2.6 m ahead of its middle
+// and the sting coming down ~6 m ahead - and the bosses keep that size (keepScale: raids.ts adds nothing to
+// it). Its three swings (client worldsocket.js lands each at its own impact frames): attack1 the tail
+// stinging down twice, attack2 rearing up - both claws slam, then two stings - attack3 a hop and one claw
+// smash. Facing: the glTF's front is -z, which createEnemy.js's root turn makes +z - no modelYaw.
+const scorpionBase = {
+    maxDistance: 4.2,
+    name: "scorpion",
+    dn: "Scorpion",
+    modelStyle: "scorpion",
+    // the exported size - raids.ts's BOSS_SCALE leaves it alone
+    keepScale: true,
+    // a nest's master fights to its end: no last stand ("enemyWillFlee", client enemies/morale.js)
+    neverFlees: true,
+    elementType: "earth",
+    stats: {
+        dmg: 62,
+        magDmg: 2,
+        spd: 7,
+        atkSpd: 2.6,
+        accuracy: 1.5,
+        critical: 1.6,
+    },
+    lvl: 32,
+    hp: 15000,
+    maxHp: 15000,
+    expToGain: 3200,
+    // the box players' blows land on: its carapace and claws (the tail rises well over it); the hp bar sits
+    // over its back
+    bodyHeight: 5.2,
+    bodyWidenes: 4.6,
+    // notices you across a cave's hall
+    detectRange: 26,
+    effects: [] as any[],
+    effectsWhenHit: [] as any[],
+    titles: ['scorpion'],
+    aptitude: [] as string[],
+    skills: [] as string[],
+    canDodge: false,
+    blessings: [],
+    status: [],
+    regens: { sp: 1, hp: 1, mana: 1 },
+    monsSoul: 4,
+    race: "monster",
+    characterType: "enemy",
+    actionType: "chasing",
+    _isMoving: false,
+    _targetId: false as string | false,
+    _dirTarg: { x: 0, y: 0, z: 0 },
+    _attacking: false,
+    _canAttack: true,
+    _disabled: false, // skill.enemyBind - see index.ts's enemyBind handler
+    _cursed: false, // dark magic's curse - see index.ts's enemyCurse handler
+    weaponBlocking: false,
+    magicBlocking: false,
+    IsInVulnerable: false,
+    loots: [mediumCoreLoot],
+    respawnDetails: {
+        willRespawn: true,
+        respawnTime: 5 * 60 * 1000,
+    },
+}
+
+// the ant scorpion - red-brown chitin, a quarter of the rig's size (2 m tall tail-up, under 3 m long). The
+// common one: packs of them, quick, and all its sting does is poison you. The client draws it baked
+// (enemies/scorpionBake.js - no skeleton of its own, one draw for the whole pack).
+const antScorpionBase = {
+    ...scorpionBase,
+    name: "antscorpion",
+    dn: "Ant Scorpion",
+    modelScale: 0.25,
+    keepScale: false,
+    neverFlees: false,
+    maxDistance: 0.9,
+    elementType: "earth",
+    weakness: "fire",
+    stats: {
+        dmg: 26,
+        magDmg: 1,
+        spd: 7.5,
+        atkSpd: 3,
+        accuracy: 1.3,
+        critical: 1.4,
+    },
+    lvl: 16,
+    hp: 3800,
+    maxHp: 3800,
+    expToGain: 700,
+    bodyHeight: 1.1,
+    bodyWidenes: 1.1,
+    detectRange: 16,
+    // a swarm: once one is on you, the rest within this of it come too (and take sides round you -
+    // the client's packTactics.js)
+    packRange: 18,
+    // its sting - the venomous enemies' "poisoned" (lunaraqum's cure lifts it)
+    effects: [
+        { effectType: 'poisoned', chance: 35, permanent: true, dn: 'Ant Venom', spcost: 5, hpcost: 12, mpcost: 0, hungercost: 1, energycost: 0 },
+    ] as any[],
+    titles: ['ant scorpion'],
+    aptitude: [] as string[],
+    monsSoul: 2,
+    loots: [simpleCoreLoot],
+    respawnDetails: {
+        willRespawn: true,
+        respawnTime: 60 * 1000,
+    },
+}
+
+// the six bosses - each its own sting (what a hit of it does to you, on the client) and its own two attacks
+// (scorpionBoss.js). Their damage over time rides here, where every client's deductHp reads it; the rest
+// (the freeze, the shock, the stagger, the gilding, the curse) is played by the client.
+export const SCORPION_BOSSES = {
+    // ice-blue: its sting freezes you into a crystal for 5 s; spits ice shards, and blooms ice out of the floor
+    glacialscorpion: {
+        ...scorpionBase,
+        name: "glacialscorpion",
+        dn: "Ice Scorpion",
+        elementType: "water",
+        weakness: "fire",
+        aptitude: ['water'],
+        titles: ['ice scorpion'],
+        loots: [mediumCoreLoot, icescorpionCoreLoot, celestineOreLoot],
+    },
+    // molten: its sting sets you burning; rains magma, and splits the floor with fire
+    magmascorpion: {
+        ...scorpionBase,
+        name: "magmascorpion",
+        dn: "Magma Scorpion",
+        elementType: "fire",
+        weakness: "water",
+        aptitude: ['fire'],
+        titles: ['magma scorpion'],
+        stats: { ...scorpionBase.stats, dmg: 66 },
+        effects: [
+            // characterstate.js's startBurnDamage - dmgPm off your hp each tick for duration ms
+            { effectType: 'burn', chance: 55, permanent: false, dn: 'Molten Venom', dmgPm: 32, duration: 6000, soundPlayPerDmg: 'dmgpm' },
+        ] as any[],
+        loots: [mediumCoreLoot, fireslimeCoreLoot],
+    },
+    // violet crystal: its sting curses you (your blows at 40%) and drains you; comes up out of the ground
+    // under you, and drives lances of night up through the floor
+    darkscorpion: {
+        ...scorpionBase,
+        name: "darkscorpion",
+        dn: "Dark Scorpion",
+        elementType: "dark",
+        weakness: "light",
+        aptitude: ['dark'],
+        titles: ['dark scorpion'],
+        stats: { ...scorpionBase.stats, spd: 7.4 },
+        effects: [
+            { effectType: 'spdrain', chance: 30, permanent: false, dn: 'SP Drained', spcost: 30, hpcost: 0, mpcost: 0, hungercost: 3, energycost: 0 },
+        ] as any[],
+        loots: [mediumCoreLoot, darkslimeCoreLoot],
+    },
+    // black, gold at the joints and the sting's tip: its sting electrocutes you; chains lightning from its
+    // tail, and calls it down out of the dark
+    yellowtipscorpion: {
+        ...scorpionBase,
+        name: "yellowtipscorpion",
+        dn: "Yellowtip Scorpion",
+        elementType: "lightning",
+        weakness: "earth",
+        aptitude: ['lightning'],
+        titles: ['yellowtip scorpion'],
+        stats: { ...scorpionBase.stats, spd: 7.8, atkSpd: 3 },
+        loots: [mediumCoreLoot, electricslimeCoreLoot],
+    },
+    // brown stone: its claws knock you off your feet; throws boulders, and tears fault lines open
+    rockscorpion: {
+        ...scorpionBase,
+        name: "rockscorpion",
+        dn: "Rock Scorpion",
+        elementType: "earth",
+        weakness: "water",
+        aptitude: ['earth'],
+        titles: ['rock scorpion'],
+        stats: { ...scorpionBase.stats, dmg: 72, spd: 6.2, atkSpd: 2.2 },
+        hp: 18000,
+        maxHp: 18000,
+        loots: [mediumCoreLoot, orangelithCoreLoot],
+    },
+    // gold and amethyst: its sting gilds you - a gold statue for a moment; decrees pillars of light down on
+    // everyone, and fires an amethyst prism's beams
+    majesticscorpion: {
+        ...scorpionBase,
+        name: "majesticscorpion",
+        dn: "Majestic Scorpion",
+        elementType: "light",
+        weakness: "dark",
+        aptitude: ['light'],
+        titles: ['majestic scorpion'],
+        stats: { ...scorpionBase.stats, dmg: 64, magDmg: 3 },
+        hp: 16500,
+        maxHp: 16500,
+        expToGain: 3800,
+        loots: [mediumCoreLoot, celestineOreLoot],
+    },
+}
+export type TscorpionBoss = keyof typeof SCORPION_BOSSES
 
 // stray wolf - modelStyle "wolf" (models/monsters/wolf.glb, idle1/running1/
 // attack1/attack2/hit1/hit2/death - the same clip names ghost.glb and
@@ -710,7 +910,7 @@ const strayWolfBase = {
     magicBlocking: false,
     IsInVulnerable: false,
     // required - createEnemy.js's death handler reads loots.length unguarded
-    loots: [simpleCoreLoot, wolfRibLoot],
+    loots: [straywolfCoreLoot, wolfRibLoot],
     respawnDetails: {
         willRespawn: true,
         respawnTime: 60 * 1000,
@@ -816,6 +1016,7 @@ const vargoth = {
     name: "vargoth",
     dn: "Vargoth",
     weakness: "lightning",
+    loots: [vargothCoreLoot, beastMeatLoot],
 }
 
 // ember-veined - claws that burn, drops a fire core
@@ -838,7 +1039,7 @@ const zareth = {
         { effectType: 'burn', chance: 15, permanent: false, dn: 'Scorched', dmgPm: 20, duration: 4000, soundPlayPerDmg: 'dmgpm' },
         bleedEffect,
     ],
-    loots: [mediumCoreLoot, fireslimeCoreLoot, beastMeatLoot],
+    loots: [zarethCoreLoot, fireslimeCoreLoot, beastMeatLoot],
 }
 
 // black-marked - claws that drain you
@@ -858,7 +1059,7 @@ const morvane = {
         { effectType: 'spdrain', chance: 15, permanent: false, dn: 'SP Drained', spcost: 30, hpcost: 0, mpcost: 0, hungercost: 4, energycost: 0 },
         bleedEffect,
     ],
-    loots: [mediumCoreLoot, darkslimeCoreLoot, beastMeatLoot],
+    loots: [morvaneCoreLoot, darkslimeCoreLoot, beastMeatLoot],
 }
 
 // frost-white - the pack's strongest: the heaviest blows; drops an icy
@@ -875,7 +1076,7 @@ const skallgrim = {
     hp: 11000,
     maxHp: 11000,
     expToGain: 2600,
-    loots: [mediumCoreLoot, celestineOreLoot, beastMeatLoot],
+    loots: [skallgrimCoreLoot, celestineOreLoot, beastMeatLoot],
 }
 
 function scatterPosition(areaType: string, half: number, minRadius: number, maxRadius: number) {
@@ -1092,4 +1293,12 @@ export function generateStandingWolf(name: keyof typeof STANDING_WOLVES, total =
 
 export function generateIceScorpions(total = 1, placeId = 1, areaSize = 10, areaType = "square", centerX = 0, centerZ = 0, minRadius = 0, maxRadius = 0) {
     return generateEnemies(iceScorpionBase, total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius)
+}
+
+export function generateAntScorpions(total = 4, placeId = 1, areaSize = 10, areaType = "square", centerX = 0, centerZ = 0, minRadius = 0, maxRadius = 0) {
+    return generateEnemies(antScorpionBase, total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius)
+}
+
+export function generateScorpionBoss(name: TscorpionBoss, total = 1, placeId = 1, areaSize = 10, areaType = "fixed", centerX = 0, centerZ = 0, minRadius = 0, maxRadius = 0) {
+    return generateEnemies(SCORPION_BOSSES[name], total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius)
 }

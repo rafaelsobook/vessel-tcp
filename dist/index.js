@@ -76,6 +76,8 @@ const witchTowers_1 = require("./recources/witchTowers");
 const safeZones_1 = require("./recources/safeZones");
 const pvp_1 = require("./recources/pvp");
 const raids_1 = require("./recources/raids");
+const northCycle_1 = require("./recources/northCycle");
+const torvinMind_1 = require("./recources/torvin/torvinMind");
 const admin_1 = require("./admin");
 const reach_1 = require("./tools/reach");
 exports.enemyLengthsInPlace = [
@@ -620,6 +622,9 @@ const undead = (0, undead_1.createUndeadDirector)({
 });
 // duels and parties (recources/pvp.ts) - who is who comes from the live players list
 (0, pvp_1.setupPvp)(io, () => players);
+// Old Torvin, the Guild House's retired guild master, answers in his own words
+// (recources/torvin/torvinMind.ts - Claude, server-side; ANTHROPIC_API_KEY)
+(0, torvinMind_1.setupTorvin)(() => players);
 // raids (recources/raids.ts): a cave every ten minutes for whoever signed the muster. Its monsters
 // are ordinary ones in tcpEnemies, in a place of the raid's own
 (0, raids_1.setupRaids)({
@@ -636,6 +641,40 @@ const undead = (0, undead_1.createUndeadDirector)({
         tcpEnemies = tcpEnemies.filter(enemy => enemy.currentPlaceId !== placeId);
         gone.forEach(enemy => io.emit("enemy-removed", enemy._id));
     },
+    // its chests, at the cave's dead ends (recources/raidCaches.ts) - world treasures like any other
+    // while the raid lasts, opened the same way ("claimPickup", "removeTreasure")
+    addTreasures: list => {
+        treasures.push(...list);
+        io.emit("treasure-added", list);
+    },
+    clearTreasures: placeId => {
+        const gone = treasures.filter(treasure => treasure.currentPlaceId === placeId);
+        if (!gone.length)
+            return;
+        treasures = treasures.filter(treasure => treasure.currentPlaceId !== placeId);
+        gone.forEach(treasure => {
+            (0, pickupClaims_1.releasePickup)("treasure", treasure.itemId);
+            (0, tomeSupply_1.releaseChest)(treasure.itemId);
+            io.emit("treasure-removed", treasure.itemId);
+        });
+    },
+    log,
+});
+// the north's seven-day cycle (recources/northCycle.ts): on the Crowning Night the Sword of Vael
+// stands free in its altar at the end of the north road - a struck weapon like the hoards' - and
+// at dawn the ice takes it back if nobody drew it
+(0, northCycle_1.setupNorthCycle)({
+    io,
+    struck: () => struckWeapons,
+    addStruck: weapon => {
+        struckWeapons.push(weapon);
+        io.emit("weapon-struck", weapon);
+    },
+    removeStruck: itemId => {
+        struckWeapons = struckWeapons.filter(w => w.itemId !== itemId);
+        io.emit("struck-weapon-removed", itemId);
+    },
+    players: () => players,
     log,
 });
 // ── GUILD CONTRACT CLAIMS FOLLOW THE BAG ─────────────────────────────────────
@@ -772,6 +811,8 @@ io.on("connection", (socket) => {
     (0, pvp_1.registerPvpSocket)(socket, safeOn);
     // the raid muster (recources/raids.ts)
     (0, raids_1.registerRaidSocket)(socket, safeOn);
+    // talking to Old Torvin (recources/torvin/torvinMind.ts)
+    (0, torvinMind_1.registerTorvinSocket)(socket, safeOn);
     safeOn(socket, "join-world", (data, callback) => {
         // join-world fires every time the client loads a new place, not just
         // on first connect (see areascene.js) - so an existing entry for this
@@ -877,7 +918,8 @@ io.on("connection", (socket) => {
             players, placesMD: places_1.placesMD, tcpEnemies, quests,
             treasures, bonfires, trunks, structures, grains, mushrooms, ores, struckWeapons,
             weather: (0, weather_1.getWeatherState)(),
-            dayNight: (0, dayNight_1.getDayNightState)()
+            dayNight: (0, dayNight_1.getDayNightState)(),
+            north: (0, northCycle_1.getNorthState)()
         }); // always send the updated players count
         // the undead already up, for whoever just walked into the open world -
         // they are not in `players`, so the snapshot above never carries them
@@ -1053,6 +1095,8 @@ io.on("connection", (socket) => {
         const taken = struckWeapons.find(w => w.itemId === weaponId);
         struckWeapons = struckWeapons.filter(w => w.itemId !== weaponId);
         io.emit("struck-weapon-removed", weaponId);
+        // the Sword of Vael: everyone hears who drew it (recources/northCycle.ts)
+        (0, northCycle_1.northOnStruckTaken)(socket.id, taken);
         // a hidden place's (hiddenHoards.ts) gets a fresh one later - only the
         // pickup that actually found it starts that, as removeTreasure's chests
         const respawn = taken && (0, hiddenHoards_1.hoardWeaponRespawnOf)(taken);
@@ -2091,7 +2135,8 @@ io.on("connection", (socket) => {
     // which ends the run).
     safeOn(socket, "enemyWillFlee", data => {
         const enem = tcpEnemies.find(e => e._id === data?._id);
-        if (!enem || !(enem.fleeAt > 0) || enem._disabled || enem._hasFled || !(enem.hp > 0))
+        // (a raid nest's master - genenemy.ts's neverFlees - fights to its end)
+        if (!enem || enem.neverFlees || !(enem.fleeAt > 0) || enem._disabled || enem._hasFled || !(enem.hp > 0))
             return;
         if (enem.hp > enem.maxHp * enem.fleeAt)
             return;
@@ -2207,9 +2252,13 @@ setInterval(() => {
         const dungeonDest = (0, enemiesInDungeon_1.dungeonWanderTarget)(enem, WANDER_RADIUS);
         if (dungeonDest === null)
             return;
-        const origin = enem.origPos ?? { x: enem.x, z: enem.z };
+        // a raid's cave (recources/raids.ts settle): about its own hall or tunnel, never off into the
+        // rock round it - 8 m from a tunnel's middle is mostly rock (the client cuts a way short at
+        // the wall as well: enemies/caveGround.js)
+        const raidSpot = enem.raidSpot;
+        const origin = raidSpot ?? enem.origPos ?? { x: enem.x, z: enem.z };
         const angle = Math.random() * Math.PI * 2;
-        const radius = Math.random() * WANDER_RADIUS;
+        const radius = Math.random() * (raidSpot ? Math.min(WANDER_RADIUS, raidSpot.r) : WANDER_RADIUS);
         const destX = dungeonDest ? dungeonDest.x : origin.x + Math.cos(angle) * radius;
         const destZ = dungeonDest ? dungeonDest.z : origin.z + Math.sin(angle) * radius;
         // every OTHER position-changing event in this file (enemyWillAttack
@@ -3422,7 +3471,8 @@ function spawnBot(overrides) {
         players, placesMD: places_1.placesMD, tcpEnemies, quests,
         treasures, bonfires, trunks, structures, grains, mushrooms, ores, struckWeapons,
         weather: (0, weather_1.getWeatherState)(),
-        dayNight: (0, dayNight_1.getDayNightState)()
+        dayNight: (0, dayNight_1.getDayNightState)(),
+        north: (0, northCycle_1.getNorthState)()
     });
 }
 setInterval(() => {

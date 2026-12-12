@@ -144,3 +144,47 @@ export const celestineOreLoot = {
     hardness: 28, // resourceLoot.js celestineore
     rarity: "rare"
 }
+
+// ── each monster's own core ──────────────────────────────────────────────────
+// Every kind with its own icon (client images/items/crafting/<name>.webp)
+// drops its own core in place of the generic one it used to (genenemy.ts),
+// the way the slimes do - at that generic core's strength, so swapping it
+// changed no balance: SMALL_CORE is simpleCoreLoot's, MEDIUM_CORE
+// mediumCoreLoot's. The frost scorpion never dropped a core (only its
+// celestine shard) - it gets a small one now, the shard still with it.
+const SMALL_CORE = {
+    equipAbilities: { dmg: 10, def: 10, magicDmg: 10, plusStr: 0, plusDex: 0, plusInt: 0, plusDurability: 30 },
+    pieces: 50,
+    rarity: "normal",
+}
+const MEDIUM_CORE = {
+    equipAbilities: { dmg: 30, def: 30, magicDmg: 30, plusStr: 0, plusDex: 0, plusInt: 0, plusDurability: 60 },
+    pieces: 150,
+    rarity: "uncommon",
+}
+function ownCore(name: string, dn: string, desc: string, tier: typeof SMALL_CORE){
+    return {
+        itemId: randNumString(),
+        name,
+        dn,
+        itemCateg: "crafting",
+        itemType: "core",
+        weaponType: false,
+        equipAbilities: { ...tier.equipAbilities },
+        equiped: false,
+        price: { coinType: "bronze", pieces: tier.pieces },
+        qnty: 1,
+        desc,
+        rarity: tier.rarity,
+    }
+}
+
+export const straywolfCoreLoot = ownCore("straywolfcore", "stray wolf core", "a small core cut from a stray wolf, still warm from the hunt, useful for enhancing items", SMALL_CORE)
+export const ghostCoreLoot = ownCore("ghostcore", "ghost core", "a pale core left behind when a ghost came apart - it drifts a little in your palm, useful for enhancing items", SMALL_CORE)
+export const lesserdemonCoreLoot = ownCore("lesserdemoncore", "lesser demon core", "a core torn out of a demon, still smouldering, useful for enhancing items", SMALL_CORE)
+// the frost scorpion is "icescorpion" to the code, as its core is
+export const icescorpionCoreLoot = ownCore("icescorpioncore", "frost scorpion core", "a frost-rimed core out of a frost scorpion, cold enough to sting, useful for enhancing items", SMALL_CORE)
+export const vargothCoreLoot = ownCore("vargothcore", "Vargoth core", "the brawler's core, heavy as a fist, taken from Vargoth - useful for enhancing stronger items", MEDIUM_CORE)
+export const zarethCoreLoot = ownCore("zarethcore", "Zareth core", "an ember-veined core out of Zareth, hot to hold, useful for enhancing stronger items", MEDIUM_CORE)
+export const morvaneCoreLoot = ownCore("morvanecore", "Morvane core", "a black-marked core out of Morvane that seems to drink the light, useful for enhancing stronger items", MEDIUM_CORE)
+export const skallgrimCoreLoot = ownCore("skallgrimcore", "Skallgrim core", "a frost-white core out of Skallgrim, the oldest of the pack, useful for enhancing stronger items", MEDIUM_CORE)

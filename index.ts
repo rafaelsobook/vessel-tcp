@@ -39,6 +39,8 @@ import { isNearWitchTower } from "./recources/witchTowers"
 import { isInSafeSpawnZone, isPlausiblySafe } from "./recources/safeZones"
 import { setupPvp, registerPvpSocket, pvpOnDisconnect, pvpOnPlace, isPartyMates } from "./recources/pvp"
 import { setupRaids, registerRaidSocket, raidOnDisconnect, raidOnPlace, raidOnEnemyKilled } from "./recources/raids"
+import { setupNorthCycle, northOnStruckTaken, getNorthState } from "./recources/northCycle"
+import { setupTorvin, registerTorvinSocket } from "./recources/torvin/torvinMind"
 import { setupAdmin } from "./admin"
 import { sameGroundRough, dungeonLineOfSight } from "./tools/reach"
 
@@ -247,6 +249,10 @@ type Ttreasure = {
     // how the client draws it - "tome": a floating skill book, not a chest (the
     // skill tome at the end of a grotto's maze, hiddenHoards.ts)
     look?: string
+    // which way its front faces (a raid's chests face back down their passage),
+    // and the raid it's one of (recources/raidCaches.ts)
+    rotY?: number
+    raid?: number
 }
 
 // client/src/components/campcraft.js's crafted structures (bonfire for
@@ -819,6 +825,10 @@ const undead = createUndeadDirector({
 // duels and parties (recources/pvp.ts) - who is who comes from the live players list
 setupPvp(io as any, () => players as any)
 
+// Old Torvin, the Guild House's retired guild master, answers in his own words
+// (recources/torvin/torvinMind.ts - Claude, server-side; ANTHROPIC_API_KEY)
+setupTorvin(() => players as any)
+
 // raids (recources/raids.ts): a cave every ten minutes for whoever signed the muster. Its monsters
 // are ordinary ones in tcpEnemies, in a place of the raid's own
 setupRaids({
@@ -834,6 +844,50 @@ setupRaids({
         tcpEnemies = tcpEnemies.filter(enemy => enemy.currentPlaceId !== placeId)
         gone.forEach(enemy => io.emit("enemy-removed", enemy._id))
     },
+    // a monster a miner's noise roused, set on them (as a hunt is - startHunt)
+    hunt: (enemyId, owner, at) => {
+        const enemy: any = tcpEnemies.find(enem => enem._id === enemyId)
+        if(!enemy) return
+        registerTargetIfNone(enemyId, owner, at)
+        if(enemy._targetId !== owner) return
+        enemy._isMoving = true
+        enemy._attacking = false
+        io.emit("enemy-chasing", { currentPlaceId: enemy.currentPlaceId, _id: enemyId, targetId: owner, actionType: enemy.actionType })
+    },
+    // its chests, at the cave's dead ends (recources/raidCaches.ts) - world treasures like any other
+    // while the raid lasts, opened the same way ("claimPickup", "removeTreasure")
+    addTreasures: list => {
+        treasures.push(...list)
+        io.emit("treasure-added", list)
+    },
+    clearTreasures: placeId => {
+        const gone = treasures.filter(treasure => treasure.currentPlaceId === placeId)
+        if(!gone.length) return
+        treasures = treasures.filter(treasure => treasure.currentPlaceId !== placeId)
+        gone.forEach(treasure => {
+            releasePickup("treasure", treasure.itemId)
+            releaseChest(treasure.itemId)
+            io.emit("treasure-removed", treasure.itemId)
+        })
+    },
+    log,
+})
+
+// the north's seven-day cycle (recources/northCycle.ts): on the Crowning Night the Sword of Vael
+// stands free in its altar at the end of the north road - a struck weapon like the hoards' - and
+// at dawn the ice takes it back if nobody drew it
+setupNorthCycle({
+    io,
+    struck: () => struckWeapons,
+    addStruck: weapon => {
+        struckWeapons.push(weapon)
+        io.emit("weapon-struck", weapon)
+    },
+    removeStruck: itemId => {
+        struckWeapons = struckWeapons.filter(w => w.itemId !== itemId)
+        io.emit("struck-weapon-removed", itemId)
+    },
+    players: () => players,
     log,
 })
 
@@ -967,6 +1021,8 @@ io.on("connection", (socket: Socket) => {
     registerPvpSocket(socket, safeOn)
     // the raid muster (recources/raids.ts)
     registerRaidSocket(socket as any, safeOn)
+    // talking to Old Torvin (recources/torvin/torvinMind.ts)
+    registerTorvinSocket(socket as any, safeOn)
     safeOn(socket, "join-world", (data, callback) => {
         // join-world fires every time the client loads a new place, not just
         // on first connect (see areascene.js) - so an existing entry for this
@@ -1073,7 +1129,8 @@ io.on("connection", (socket: Socket) => {
             players, placesMD, tcpEnemies, quests,
             treasures, bonfires, trunks, structures, grains, mushrooms, ores, struckWeapons,
             weather: getWeatherState(),
-            dayNight: getDayNightState()
+            dayNight: getDayNightState(),
+            north: getNorthState()
         }) // always send the updated players count
         // the undead already up, for whoever just walked into the open world -
         // they are not in `players`, so the snapshot above never carries them
@@ -1246,6 +1303,8 @@ io.on("connection", (socket: Socket) => {
         const taken = struckWeapons.find(w => w.itemId === weaponId)
         struckWeapons = struckWeapons.filter(w => w.itemId !== weaponId)
         io.emit("struck-weapon-removed", weaponId)
+        // the Sword of Vael: everyone hears who drew it (recources/northCycle.ts)
+        northOnStruckTaken(socket.id, taken)
         // a hidden place's (hiddenHoards.ts) gets a fresh one later - only the
         // pickup that actually found it starts that, as removeTreasure's chests
         const respawn = taken && hoardWeaponRespawnOf(taken)
@@ -2222,7 +2281,8 @@ io.on("connection", (socket: Socket) => {
     // which ends the run).
     safeOn(socket, "enemyWillFlee", data => {
         const enem: any = tcpEnemies.find(e => e._id === data?._id)
-        if(!enem || !(enem.fleeAt > 0) || enem._disabled || enem._hasFled || !(enem.hp > 0)) return
+        // (a raid nest's master - genenemy.ts's neverFlees - fights to its end)
+        if(!enem || enem.neverFlees || !(enem.fleeAt > 0) || enem._disabled || enem._hasFled || !(enem.hp > 0)) return
         if(enem.hp > enem.maxHp * enem.fleeAt) return
         const x = Number(data.x)
         const z = Number(data.z)
@@ -2333,9 +2393,13 @@ setInterval(() => {
         // enemiesInDungeon.ts (null: nowhere reachable this tick, stay put)
         const dungeonDest = dungeonWanderTarget(enem, WANDER_RADIUS)
         if(dungeonDest === null) return
-        const origin = enem.origPos ?? { x: enem.x, z: enem.z }
+        // a raid's cave (recources/raids.ts settle): about its own hall or tunnel, never off into the
+        // rock round it - 8 m from a tunnel's middle is mostly rock (the client cuts a way short at
+        // the wall as well: enemies/caveGround.js)
+        const raidSpot = (enem as any).raidSpot as { x: number, z: number, r: number } | undefined
+        const origin = raidSpot ?? enem.origPos ?? { x: enem.x, z: enem.z }
         const angle = Math.random() * Math.PI * 2
-        const radius = Math.random() * WANDER_RADIUS
+        const radius = Math.random() * (raidSpot ? Math.min(WANDER_RADIUS, raidSpot.r) : WANDER_RADIUS)
         const destX = dungeonDest ? dungeonDest.x : origin.x + Math.cos(angle) * radius
         const destZ = dungeonDest ? dungeonDest.z : origin.z + Math.sin(angle) * radius
 
@@ -3570,7 +3634,8 @@ function spawnBot(overrides?: { attitudeName?: string, pos?: { x: number, z: num
         players, placesMD, tcpEnemies, quests,
         treasures, bonfires, trunks, structures, grains, mushrooms, ores, struckWeapons,
         weather: getWeatherState(),
-        dayNight: getDayNightState()
+        dayNight: getDayNightState(),
+        north: getNorthState()
     })
 }
 

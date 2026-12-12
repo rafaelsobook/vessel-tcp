@@ -10,13 +10,15 @@
 //   "raid-hello"            -> "raid-state" { now, next: { n, signed }, mine, live }
 //   "raid-sign" { join }    -> the muster for the NEXT raid; "raid-roster" { n, signed } to everyone
 //   at n's start            -> "raid-begin" { n, theme, seed, placeId, endsAt, now, roster } to each signer
-//   "raid-layout" { n, spots }  the first raider whose cave is built says where its chambers are
-//                              (the rock exists only on clients) - the theme's monsters go there
+//   "raid-layout" { n, spots, caches }  the first raider whose cave is built says where its chambers
+//                              are (the rock exists only on clients) - the theme's monsters go there -
+//                              and where its passages end: a chest goes on each (raidCaches.ts)
 //   "raid-gather"           -> { n, arrived, expected, wakeAt, now } as raiders arrive: the cave stays
 //                              still until everyone who signed is in (or GATHER_MS after the first),
 //                              then a short calm, then it wakes - sized to who actually came in
 //   a raid monster dies     -> "raid-progress" { n, kills, total, bossDown, by } to its raiders
-//   all dead, or time up    -> "raid-over" { n, result: "cleared" | "time", ... } and the monsters go
+//   the master dies, or time up -> "raid-over" { n, result: "cleared" | "time", ... } and the monsters
+//                              go, and the chests nobody opened
 //   "raid-leave" { n }      walks out early
 //
 // Nothing here trusts a payload's "who am I": a signer is the socket that signed.
@@ -29,6 +31,7 @@ exports.raidOnDisconnect = raidOnDisconnect;
 exports.raidOnPlace = raidOnPlace;
 exports.registerRaidSocket = registerRaidSocket;
 const quests_1 = require("./quests");
+const raidCaches_1 = require("./raidCaches");
 const genenemy_1 = require("../generate-datas/genenemy");
 exports.RAID_EVERY_MS = 10 * 60 * 1000;
 exports.RAID_LENGTH_MS = 15 * 60 * 1000;
@@ -38,16 +41,19 @@ const RAID_PLACE_SPAN = 9000;
 const RAID_MAX = 12;
 // spots a layout may name, and how far apart they must be to count as two
 const MAX_SPOTS = 10;
+// chests a layout may ask for (the client's raids/raidCaches.js MAX_CACHES)
+const MAX_CACHES = 8;
 // THE GATHERING: nothing stirs until every raider is in - or this long after the first, for one who
 // never makes it (a slow load) - then a calm to get your bearings, and the cave wakes
 const GATHER_MS = 25000;
 const CALM_MS = 6000;
-// the master stands out: bigger than its kind
+// the master stands out: bigger than its kind (not one already exported at a master's size - a scorpion
+// boss's keepScale, genenemy.ts)
 const BOSS_SCALE = 1.35;
-const CLEARED_SHARE = 0.8;
 const SPOT_BOUND = 400;
 // the rotation (the client's raidData.js RAID_THEMES, same order)
-exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden"];
+// (the scorpion nests - emberpit on - each its own scorpion master, client enemies/scorpionBoss.js)
+exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden", "emberpit", "voidhollow", "stormnest", "stonebrood", "gildedhive"];
 // ── the clock's arithmetic (mirrored in the client's raids/raidData.js) ───────────────────
 function mulberry(seed) {
     let a = seed >>> 0;
@@ -104,10 +110,22 @@ const ROSTERS = {
         boss: (placeId, x, z) => (0, genenemy_1.generateMonoliths)(1, placeId, 4, "fixed", x, z), bossHp: 4, bossDn: "The Old Stone" },
     crypt: { tier: 3, perSpot: 3, packs: [around(genenemy_1.generateGhosts)],
         boss: (placeId, x, z) => (0, genenemy_1.generateGhosts)(1, placeId, 4, "square", x, z), bossHp: 5, bossDn: "The Unquiet" },
-    frostbrood: { tier: 3, perSpot: 2, packs: [around(genenemy_1.generateIceScorpions)],
-        boss: (placeId, x, z) => (0, genenemy_1.generateIceScorpions)(1, placeId, 4, "square", x, z), bossHp: 4, bossDn: "The Broodmother" },
+    // the ant scorpions swarm it now, the old frost scorpions among them, and the Ice Scorpion is its master
+    frostbrood: { tier: 4, perSpot: 3, packs: [around(genenemy_1.generateAntScorpions), around(genenemy_1.generateIceScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("glacialscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Broodmother" },
     wolfden: { tier: 4, perSpot: 3, packs: [around(genenemy_1.generateStrayWolves)],
         boss: (placeId, x, z) => (0, genenemy_1.generateStandingWolf)("vargoth", 1, placeId, 4, "fixed", x, z), bossHp: 1, bossDn: "The Den Alpha" },
+    // THE SCORPION NESTS - ant scorpions in every chamber, and one of the six scorpion masters at the bottom
+    emberpit: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("magmascorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Cinder Queen" },
+    voidhollow: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("darkscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Hollow Queen" },
+    stormnest: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("yellowtipscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Storm Tail" },
+    stonebrood: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("rockscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1, bossDn: "The Old Carapace" },
+    gildedhive: { tier: 4, perSpot: 4, packs: [around(genenemy_1.generateAntScorpions)],
+        boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("majesticscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Gilded Sovereign" },
 };
 // what a cleared raid pays each raider, in bronze (gold is rare - never more than a handful of silver's worth)
 const SPOILS_BRONZE = [0, 40, 60, 80, 100];
@@ -201,11 +219,12 @@ function begin(n) {
         n, theme: raidThemeOf(n), seed: (0, exports.raidSeedOf)(n), placeId: (0, exports.raidPlaceOf)(n), startsAt, endsAt: startsAt + exports.RAID_LENGTH_MS,
         members: new Map(going.map(s => [s.socketId, { ...s, kills: 0, arrived: false }])),
         spawned: false, total: 0, kills: 0, bossId: null, bossDown: false, over: false,
-        layout: null, firstIn: null, wakeAt: null, raiders: 0,
+        layout: null, firstIn: null, wakeAt: null, raiders: 0, caches: [], chests: 0,
     };
     live.set(n, raid);
     // a place left over from 9000 raids ago, or a restart: nothing of its own stands there
     hooks.clearPlace(raid.placeId);
+    hooks.clearTreasures?.(raid.placeId);
     say(`#${n} ${raid.theme} begins with ${going.length}: ${going.map(s => s.name).join(", ")}`);
     toRaid(raid, "raid-begin", { n, theme: raid.theme, seed: raid.seed, placeId: raid.placeId, startsAt, endsAt: raid.endsAt, now: nowMs(), roster: going.map(brief) });
 }
@@ -226,6 +245,8 @@ function finish(raid, result) {
     // each raider's own spoils (an unknown cache is rolled for each)
     members.forEach(m => hooks.io.to(m.socketId).emit("raid-over", { ...shared, spoils: result === "cleared" ? rollSpoils(raid.n, tier) : null }));
     hooks.clearPlace(raid.placeId);
+    // the chests nobody got to go with the cave
+    hooks.clearTreasures?.(raid.placeId);
     // kept a little while: a late "raid-leave" or a kill in flight finds it, and does nothing
     setTimeout(() => live.delete(raid.n), 60000);
 }
@@ -243,6 +264,8 @@ function spawn(raid, spots) {
     const settle = (enemy, spot, boss = false) => {
         enemy.y = spot.y;
         enemy.origPos = { x: enemy.x, y: spot.y, z: enemy.z };
+        // its hall or tunnel: index.ts's wander keeps it inside (r is well within the walls)
+        enemy.raidSpot = { x: spot.x, z: spot.z, r: spot.r };
         enemy.respawnDetails = { ...(enemy.respawnDetails ?? {}), willRespawn: false };
         enemy.raid = raid.n;
         const scale = hpScale * (boss ? roster.bossHp : 1);
@@ -253,9 +276,11 @@ function spawn(raid, spots) {
         if (boss) {
             enemy.raidBoss = true;
             enemy.dn = roster.bossDn;
-            enemy.modelScale = (enemy.modelScale ?? 1) * BOSS_SCALE;
-            if (typeof enemy.bodyWidenes === "number")
-                enemy.bodyWidenes *= 1.15;
+            if (!enemy.keepScale) {
+                enemy.modelScale = (enemy.modelScale ?? 1) * BOSS_SCALE;
+                if (typeof enemy.bodyWidenes === "number")
+                    enemy.bodyWidenes *= 1.15;
+            }
         }
         list.push(enemy);
     };
@@ -273,8 +298,14 @@ function spawn(raid, spots) {
     raid.total = list.length;
     raid.spawned = true;
     hooks.addEnemies(list);
-    say(`#${raid.n} ${raid.theme} wakes for ${raiders}: ${list.length} monsters over ${spots.length} chambers (hp x${hpScale.toFixed(2)})`);
-    toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: raid.total, bossDown: false, woke: true, raiders, bossId: raid.bossId });
+    // and a chest at the end of every passage that goes nowhere (raidCaches.ts)
+    if (raid.caches.length && hooks.addTreasures) {
+        const chests = raid.caches.map(spot => (0, raidCaches_1.raidCacheChest)(spot, raid.placeId, roster.tier, raid.n));
+        hooks.addTreasures(chests);
+        raid.chests = chests.length;
+    }
+    say(`#${raid.n} ${raid.theme} wakes for ${raiders}: ${list.length} monsters over ${spots.length} chambers (hp x${hpScale.toFixed(2)}), ${raid.chests} chests`);
+    toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: raid.total, bossDown: false, woke: true, raiders, bossId: raid.bossId, caches: raid.chests });
 }
 /** index.ts applyDamageToEnemy: a monster died - if it was a raid's, the raid counts it. */
 function raidOnEnemyKilled(enemy, killerOwner) {
@@ -288,9 +319,9 @@ function raidOnEnemyKilled(enemy, killerOwner) {
     if (enemy._id === raid.bossId || enemy.raidBoss)
         raid.bossDown = true;
     toRaid(raid, "raid-progress", { n: raid.n, kills: raid.kills, total: raid.total, bossDown: raid.bossDown, by: killer?.name ?? null, boss: !!enemy.raidBoss });
-    // cleared: the master dead and the cave all but empty - one monster nobody can find or reach
-    // (it's the clients' rock, not the server's) must not hold the whole raid to the clock
-    if (raid.bossDown && raid.kills >= Math.ceil(raid.total * CLEARED_SHARE))
+    // cleared: the master is dead - the raid is won there and then (the user, 2026-12-04), whatever is
+    // still alive down there; finish clears the place, so the rest go with it
+    if (raid.bossDown)
         finish(raid, "cleared");
 }
 function leave(socketId) {
@@ -380,6 +411,12 @@ function registerRaidSocket(socket, safeOn) {
             .slice(0, MAX_SPOTS);
         if (spots.length < 2)
             return;
+        // where a chest goes - the end of a passage that goes nowhere, or a hollow behind a narrow hole
+        // (it rolls better there: raidCaches.ts). rotY: which way it faces
+        raid.caches = (Array.isArray(data?.caches) ? data.caches : [])
+            .map((c) => ({ x: Number(c?.x), y: Number(c?.y), z: Number(c?.z), rotY: Number(c?.rotY) || 0, hollow: c?.kind === "hollow" }))
+            .filter((c) => [c.x, c.y, c.z, c.rotY].every(v => Number.isFinite(v) && Math.abs(v) <= SPOT_BOUND))
+            .slice(0, MAX_CACHES);
         // kept until the cave wakes (tick) - or now, if its time has already come
         raid.layout = spots;
         if (raid.wakeAt != null && nowMs() >= raid.wakeAt)

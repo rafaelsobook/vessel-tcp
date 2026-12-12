@@ -26,9 +26,47 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["wellspring", "Wellspring", 3], ["purification", "Purification", 3], ["crescenthowl", "Crescent Howl", 3],
     ["shadowlegion", "Shadow Legion", 3], ["chainsofdawn", "Chains of Dawn", 3], ["stormwyrm", "Storm Wyrm", 3],
     ["mirrorveil", "Mirror Veil", 3], ["sanctum", "Sanctum of Ruin", 3], ["excalibur", "Excalibur", 3],
+    // the Majestic Sword's fire (cinematic 4) woken in any weapon (client skills/mechanics/rave.js)
+    ["rave", "Rave", 3],
+    // the spear charged five seconds on the sky and the land, thrown like a shooting star (client
+    // skills/mechanics/slingshot.js) - Legendary since 2026-12-08, off the witches' shelves
+    ["slingshot", "Lancelot", 3],
+    // its dark twin (2026-12-09): the eye at the point that drinks the place in, thrown like a black star (client
+    // skills/mechanics/drownedlance.js)
+    ["drownedlance", "Drowned Lancelot", 3],
     ["astralrain", "Astral Rain", 4], ["darkorb", "Dark Orb", 4], ["multicast", "Multicast", 4],
     ["massivedisintegration", "Massive Disintegration", 4], ["meteor", "Meteor", 4], ["thunderclap", "Thunderclap", 4],
-    ["singularity", "Singularity", 4], ["zerohour", "Zero Hour", 4],
+    ["singularity", "Purple Flower", 4], ["zerohour", "Zero Hour", 4],
+    // the God tiers of 2026-12 (client skills/godkit.js) - 3 copies each a world, like every rank 4 (tomeSupply.ts)
+    ["blacksun", "Black Sun", 4], ["firmament", "Seal of the Firmament", 4], ["aurora", "Aurora Requiem", 4],
+    ["phoenix", "Phoenix Apotheosis", 4], ["genesis", "Genesis Tree", 4],
+    // cinematic 4's red ray from the sky, as a skill (client skills/mechanics/ruinzoltraak.js)
+    ["ruinzoltraak", "Zoltraak of Ruin", 4],
+    // the sky-bending God tiers: they take the weather and the hour (client skills/skyBend.js)
+    ["tempest", "Eye of the Tempest", 4], ["sundial", "Sundial of Ages", 4], ["moontide", "Moontide", 4],
+    ["turningyear", "The Turning Year", 4], ["highnoon", "High Noon", 4],
+    // the High and Legendary skills of 2026-12-05 (client skills/moves.js) - the ten Basic ones are on the
+    // witches' shelves (client npcDetails.js)
+    ["prismlance", "Prism Lance", 2], ["pendulum", "The Pendulum", 2], ["lodestone", "Lodestone", 2],
+    ["crowmurder", "Murder of Crows", 2], ["avalanche", "Avalanche", 2], ["stonesonata", "Stone Sonata", 2],
+    ["wildfire", "Wildfire Seed", 2], ["thunderdrum", "Seryth's Hound", 2], ["riptide", "Riptide", 2],
+    ["grapple", "Grappling Chain", 2],
+    ["checkmate", "The Fallen Eight", 3], ["cometlasso", "Comet Lasso", 3], ["glasscathedral", "Glass Cathedral", 3],
+    ["thousandcranes", "Thousand Cranes", 3], ["constellation", "Constellation", 3], ["lavasurf", "Lava Surf", 3],
+    ["guillotine", "The Guillotine", 3], ["puppeteer", "The Puppeteer", 3], ["whalefall", "Whale Fall", 3],
+    ["skyanchor", "Sky Anchor", 3],
+    // the halo of swords (client skills/mechanics/bladehalo.js) - a God tier, 3 copies a world like every rank 4
+    ["bladehalo", "Halo of Blades", 4],
+    // the High skills of 2026-12-06 (the ten Elite ones of that day are on the witches' shelves) - jacobsladder and
+    // fireworks are Celestial Ram and Frost Sword Rain since 2026-12-07 (same ids, new skills), and gearworks, mandala,
+    // trebuchet and brushstroke Phantom Sword Saint, Sevenfold Elemental Cannon, Flame Pentagram and Hellflame Prison
+    ["faultline", "Fault Line", 2], ["jacobsladder", "Celestial Ram", 2], ["fireworks", "Frost Sword Rain", 2],
+    ["gearworks", "Phantom Sword Saint", 2], ["mandala", "Sevenfold Elemental Cannon", 2], ["trebuchet", "Flame Pentagram", 2],
+    ["brushstroke", "Hellflame Prison", 2], ["smokering", "Smoke Ring", 2], ["crystalbloom", "Crystal Bloom", 2],
+    ["phalanx", "Golden Phalanx", 2],
+    // ...and the five Legendary ones of that day (four of them other skills under the same ids since 2026-12-07)
+    ["lasttrain", "Thunder Wyvern", 3], ["sandworm", "The Sandworm", 3], ["orrery", "Seraph's Wings", 3],
+    ["archimedes", "Blood Moon Lycan", 3], ["titanstep", "Demon Avatar", 3],
 ]
 // a printing's rarity rides on the skill's rank (rare: 2, epic: 3, legendary: 4); a rank-4 one can turn up mythic
 export const TOME_RANK: Record<TtomeRarity, number> = { rare: 2, epic: 3, legendary: 4, mythic: 4 }

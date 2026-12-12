@@ -10,7 +10,8 @@
 // clock, so no per-frame traffic - getDayNightState rides on every userJoined
 // snapshot and a periodic resync in index.ts, which also corrects drift.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DAY_NIGHT_SYNC_INTERVAL_MS = exports.DAY_LENGTH_MS = void 0;
+exports.WORLD_CLOCK_EPOCH = exports.DAY_NIGHT_SYNC_INTERVAL_MS = exports.DAY_LENGTH_MS = void 0;
+exports.getWorldDays = getWorldDays;
 exports.getTimeOfDay = getTimeOfDay;
 exports.getDayNightState = getDayNightState;
 exports.isNightTime = isNightTime;
@@ -20,14 +21,31 @@ exports.DAY_LENGTH_MS = 24 * 60 * 1000;
 // how often index.ts re-broadcasts the clock to correct client drift
 exports.DAY_NIGHT_SYNC_INTERVAL_MS = 60 * 1000;
 // timeOfDay: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset.
-// The server boots into morning rather than the middle of the night.
-const BOOT_TIME_OF_DAY = 0.3;
-let clockOrigin = Date.now() - BOOT_TIME_OF_DAY * exports.DAY_LENGTH_MS;
+//
+// THE WORLD'S DAYS. The clock runs off one fixed moment - the world's first
+// midnight, 2026-12-01 00:00 UTC - not off when this server started, so a
+// restart or a deploy never sets the world back to morning, and every day
+// since has a number: getDayNightState's `day`. The clients count from the
+// same epoch (client/src/components/dayNightSystem.js), and the north's
+// seven-day cycle (northCycle.ts - the Dawnroot growing, the Sword of Vael
+// waking) needs every client and this server to agree on WHICH day it is.
+// (It used to start each boot at 0.3, a morning, with no day count.)
+//
+// WORLD_CLOCK_SHIFT_DAYS (env, a number of days, may be fractional) moves the
+// whole clock - for a test server, to stand in any day of the cycle.
+exports.WORLD_CLOCK_EPOCH = Date.UTC(2026, 11, 1);
+let clockOrigin = exports.WORLD_CLOCK_EPOCH - (Number(process.env.WORLD_CLOCK_SHIFT_DAYS) || 0) * exports.DAY_LENGTH_MS;
+/** Days since the epoch, the fraction the time of day: 12.5 = the 13th day's noon. */
+function getWorldDays() {
+    return (Date.now() - clockOrigin) / exports.DAY_LENGTH_MS;
+}
 function getTimeOfDay() {
-    return ((Date.now() - clockOrigin) / exports.DAY_LENGTH_MS) % 1;
+    const d = getWorldDays();
+    return d - Math.floor(d);
 }
 function getDayNightState() {
-    return { timeOfDay: getTimeOfDay(), dayLengthMs: exports.DAY_LENGTH_MS };
+    const d = getWorldDays();
+    return { timeOfDay: d - Math.floor(d), dayLengthMs: exports.DAY_LENGTH_MS, day: Math.floor(d) };
 }
 // Whether it is night - MIRROR of client/src/components/dayNightSystem.js's
 // isNightNow (its sunState and SUN_SET_HEIGHT/SUN_UP_HEIGHT): the sun well
@@ -47,6 +65,8 @@ function isNightTime() {
 function setTimeOfDay(timeOfDay) {
     if (typeof timeOfDay !== "number" || !(timeOfDay >= 0 && timeOfDay < 1))
         return null;
-    clockOrigin = Date.now() - timeOfDay * exports.DAY_LENGTH_MS;
+    // the same day, at that time of it
+    const day = Math.floor(getWorldDays());
+    clockOrigin = Date.now() - (day + timeOfDay) * exports.DAY_LENGTH_MS;
     return timeOfDay;
 }

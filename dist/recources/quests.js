@@ -2,6 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_CONTRACTS = exports.CONTRACT_RANKS_ABOVE = exports.RANK_FEES = exports.FEE_SHARE_STEP = exports.FEE_SHARE_F = exports.RANK_TERMS = exports.GUILD_HOUSE_PLACE_ID = void 0;
 exports.rollContractRewards = rollContractRewards;
+exports.rollRation = rollRation;
+exports.rollGear = rollGear;
 exports.avgGearWorth = avgGearWorth;
 exports.contractWorth = contractWorth;
 exports.feeShare = feeShare;
@@ -174,6 +176,17 @@ function rollContractRewards(rank) {
         rewards.push(makeRewardFood(pickOne(foods.filter(f => f !== firstFood))));
     }
     return rewards;
+}
+// a raid's chests (recources/raidCaches.ts) - one of a rank's rations, and one
+// piece of its gear (in a metal of its band - or the one asked for, on a piece
+// that can be made of it: leather boots can't be gold)
+function rollRation(rank) {
+    return makeRewardFood(pickOne(rationsFor(rank)));
+}
+function rollGear(rank, metal) {
+    const terms = exports.RANK_TERMS[rank];
+    const pool = metal || terms.bestGear ? ALL_METAL_GEAR : LIGHT_GEAR;
+    return (0, botItems_1.buildEquipableItem)(pickOne(pool), metal ?? pickWeighted(terms.metals));
 }
 // ── what a contract is worth, and so what it costs ──────────────────────────
 // Selling is at full price, so a reward is worth its price.

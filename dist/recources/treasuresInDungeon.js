@@ -71,7 +71,7 @@ const armoryBlade = () => sword("stormcalleredge", "Stormcaller Edge", "rare", 2
     bladeRarity: "rare1", guardRarity: "rare1", handleRarity: "rare1", pommelRarity: "rare1",
     bladeColor: "mythril", guardColor: "silver", handleColor: "wood", pommelColor: "stormcrystal",
 });
-// "legendary" - the gold-leaf chest skin (createtreasure.js's RARITY_TREASURE_TEX)
+// "legendary" - the gold-leaf chest, treasure.glb's treasure3 (createtreasure.js's RARITY_CHEST)
 const bossBlade = () => sword("demonbanefang", "Demonbane Fang", "legendary", 32, 120, "Pried from beside the lesser demon's throne - an adamantine fang that still hums when something unholy draws near.", {
     bladeRarity: "rare1", guardRarity: "rare1", handleRarity: "rare1", pommelRarity: "rare1",
     bladeColor: "adamantine", guardColor: "gold", handleColor: "leather", pommelColor: "firecrystal",

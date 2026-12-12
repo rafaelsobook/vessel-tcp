@@ -102,6 +102,14 @@ exports.ITEM_PRESETS = [
     { key: "core:electricslime", label: "Electric slime core", build: fresh(coreDetails_1.electricslimeCoreLoot) },
     { key: "core:darkslime", label: "Dark slime core", build: fresh(coreDetails_1.darkslimeCoreLoot) },
     { key: "core:orangelith", label: "Orange lith core", build: fresh(coreDetails_1.orangelithCoreLoot) },
+    { key: "core:straywolf", label: "Stray wolf core", build: fresh(coreDetails_1.straywolfCoreLoot) },
+    { key: "core:ghost", label: "Ghost core", build: fresh(coreDetails_1.ghostCoreLoot) },
+    { key: "core:icescorpion", label: "Frost scorpion core", build: fresh(coreDetails_1.icescorpionCoreLoot) },
+    { key: "core:lesserdemon", label: "Lesser demon core", build: fresh(coreDetails_1.lesserdemonCoreLoot) },
+    { key: "core:vargoth", label: "Vargoth core", build: fresh(coreDetails_1.vargothCoreLoot) },
+    { key: "core:zareth", label: "Zareth core", build: fresh(coreDetails_1.zarethCoreLoot) },
+    { key: "core:morvane", label: "Morvane core", build: fresh(coreDetails_1.morvaneCoreLoot) },
+    { key: "core:skallgrim", label: "Skallgrim core", build: fresh(coreDetails_1.skallgrimCoreLoot) },
     { key: "celestineore", label: "Celestine ore", build: fresh(coreDetails_1.celestineOreLoot) },
 ];
 const itemPreset = (key) => exports.ITEM_PRESETS.find(preset => preset.key === key);

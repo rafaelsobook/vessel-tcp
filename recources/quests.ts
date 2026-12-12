@@ -208,6 +208,17 @@ export function rollContractRewards(rank: TRank): any[] {
     }
     return rewards
 }
+// a raid's chests (recources/raidCaches.ts) - one of a rank's rations, and one
+// piece of its gear (in a metal of its band - or the one asked for, on a piece
+// that can be made of it: leather boots can't be gold)
+export function rollRation(rank: TRank) {
+    return makeRewardFood(pickOne(rationsFor(rank)))
+}
+export function rollGear(rank: TRank, metal?: string) {
+    const terms = RANK_TERMS[rank]
+    const pool = metal || terms.bestGear ? ALL_METAL_GEAR : LIGHT_GEAR
+    return buildEquipableItem(pickOne(pool), metal ?? pickWeighted(terms.metals))
+}
 
 // ── what a contract is worth, and so what it costs ──────────────────────────
 // Selling is at full price, so a reward is worth its price.

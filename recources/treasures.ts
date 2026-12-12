@@ -14,10 +14,10 @@ import { VILLAGE_CHEST_SPOTS } from "./villageChestSpots"
 // is just the data feeding it, same division of labor quests.ts has with
 // index.ts's guild board.
 //
-// Only one sword for now (per rarity's own steel-blue treasure0/1/2.jpg
-// skin, this one's "rare" - see createtreasure.js's RARITY_TREASURE_TEX) -
-// more treasures (any item shape obtain() already accepts, not just swords)
-// can just be added to the array below the same way.
+// Only one sword for now (a "rare" one - the client's createtreasure.js picks
+// which of treasure.glb's three chests it stands in by the item's rarity,
+// RARITY_CHEST) - more treasures (any item shape obtain() already accepts, not
+// just swords) can just be added to the array below the same way.
 //
 // currentPlaceId is what scopes a treasure to one place (same flat field
 // enemyDetails.ts's own entries use) - without it, worldsocket.js's
