@@ -641,6 +641,8 @@ const undead = (0, undead_1.createUndeadDirector)({
         tcpEnemies = tcpEnemies.filter(enemy => enemy.currentPlaceId !== placeId);
         gone.forEach(enemy => io.emit("enemy-removed", enemy._id));
     },
+    // a dev client's sign-and-go starts the raid at once - on a local tcp only, as the debug keys (never on Render)
+    devNow: () => DEBUG_COMMANDS,
     // a monster a miner's noise roused, set on them (as a hunt is - startHunt)
     hunt: (enemyId, owner, at) => {
         const enemy = tcpEnemies.find(enem => enem._id === enemyId);

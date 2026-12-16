@@ -27,6 +27,8 @@ exports.TOME_SKILLS = [
     // its dark twin (2026-12-09): the eye at the point that drinks the place in, thrown like a black star (client
     // skills/mechanics/drownedlance.js)
     ["drownedlance", "Drowned Lancelot", 3],
+    // Dawn of Orrun (2026-12-15 - client skills/mechanics/orrundawn.js): Orrun's Seal behind you, lances of gold
+    ["orrundawn", "Dawn of Orrun", 3],
     ["astralrain", "Astral Rain", 4], ["darkorb", "Dark Orb", 4], ["multicast", "Multicast", 4],
     ["massivedisintegration", "Massive Disintegration", 4], ["meteor", "Meteor", 4], ["thunderclap", "Thunderclap", 4],
     ["singularity", "Purple Flower", 4], ["zerohour", "Zero Hour", 4],

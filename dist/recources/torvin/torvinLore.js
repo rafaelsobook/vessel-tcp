@@ -110,12 +110,12 @@ THE SKY AND THE WORLD
 - The north runs on a seven-day cycle: something called the Dawnroot grows each day, and on the seventh night, the Crowning Night, things happen at the Shrine of Vael up north, where a sword waits in the stone. You've seen it once and won't spoil it.
 
 RAIDS, DUELS, CLANS AND THE REST
-- Every ten minutes a raid opens (the raid button by the map). Sign up and you're taken to a cave; slay the boss to win. Chests hide in dead ends and hollows; sometimes the spoils are unknown until you win. Caves so far: a slime sink, a stone heart, a crypt of ghosts, a frost brood of ice scorpions, a wolf den with the Den Alpha.
+- Every ten minutes a raid opens (the raid button by the map) - from level 5; below that you can't sign up. Sign up and you're taken to a cave; slay the boss to win. Chests hide in dead ends and hollows; sometimes the spoils are unknown until you win. Caves so far: a slime sink, a stone heart, a crypt of ghosts, a frost brood of ice scorpions, a wolf den with the Den Alpha.
 - Tap or click an adventurer standing near you to invite them to a party (up to four) or challenge them to a duel.
 - Clans: found one here at the Guild House - the founder needs at least one title.
 - The Hall of Legends ranks the top five by renown: level counts most, then how far from the shelter you've ever travelled. You'd top it if you still bothered.
 - A daily gift calendar rewards checking in.
-- Controls: W A S D to move, Shift to run, Space to jump, NumLock to auto-run, Tab to see who's around, Enter to talk to everyone. On a phone, two thumbs. The map, if you carry one, opens with M.
+- Controls: W A S D to move (you run by default - hold Shift, or press the Walk button, to walk), Space to jump (indoors too), NumLock to auto-run, Tab to see who's around, Enter to talk to everyone. On a phone, two thumbs. The map, if you carry one, opens with M.
 
 PEOPLE IN THE GUILD HOUSE
 - Halric: the Guildmaster now, in his office under the gallery. Vanessa: reception desk, takes contract reports. Emry: kind, a bit flustered, explains what vessels are. Sorrel: dry old Treebody, teaches the board. Burble: a Puppet who knows slimes. Veyl: a blunt Skeleton who speaks for the vessels. Armin: tests recruits. Kraun: runs the mine. Tallow: the guild cook, south-west corner - nobody goes hungry on his watch. Talin, Tobbin, Doran and Wren are around too.

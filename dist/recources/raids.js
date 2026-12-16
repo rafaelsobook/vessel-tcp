@@ -29,7 +29,7 @@
 //
 // Nothing here trusts a payload's "who am I": a signer is the socket that signed.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.raidSpoilsHidden = exports.isCourse = exports.isRaidPlace = exports.raidPlaceOf = exports.raidSeedOf = exports.raidStartOf = exports.raidNumberAt = exports.RAID_THEMES = exports.RAID_PLACE_BASE = exports.RAID_LENGTH_MS = exports.RAID_EVERY_MS = void 0;
+exports.raidSpoilsHidden = exports.isCourse = exports.isRaidPlace = exports.raidPlaceOf = exports.raidSeedOf = exports.raidStartOf = exports.raidNumberAt = exports.RAID_THEMES = exports.RAID_MIN_LEVEL = exports.RAID_PLACE_BASE = exports.RAID_LENGTH_MS = exports.RAID_EVERY_MS = void 0;
 exports.raidThemeOf = raidThemeOf;
 exports.setupRaids = setupRaids;
 exports.raidOnEnemyKilled = raidOnEnemyKilled;
@@ -45,6 +45,9 @@ exports.RAID_PLACE_BASE = 60000;
 const RAID_PLACE_SPAN = 9000;
 // the muster's size - past it the horn takes no more names
 const RAID_MAX = 12;
+// RAIDS FROM LEVEL 5 (the owner, 2026-12-12): a newer character can't sign - the client's raids/raidData.js
+// RAID_MIN_LEVEL is the same (change both); there the button, the call and the count wait for it too
+exports.RAID_MIN_LEVEL = 5;
 // spots a layout may name, and how far apart they must be to count as two
 const MAX_SPOTS = 10;
 // chests a layout may ask for (the client's raids/raidCaches.js MAX_CACHES)
@@ -241,12 +244,18 @@ function gather(raid) {
         raid.wakeAt = wakeAt;
     toRaid(raid, "raid-gather", { n: raid.n, arrived, expected, wakeAt: raid.wakeAt, now });
 }
-function begin(n) {
+// startsAt: the horn's own time - or now, for a dev server's sign-and-go ("raid-sign" { now })
+function begin(n, startsAt = (0, exports.raidStartOf)(n)) {
     // (a signer who disconnected left the muster then - raidOnDisconnect)
     const going = [...muster.values()];
     if (!going.length)
         return;
-    const startsAt = (0, exports.raidStartOf)(n);
+    // (a dev sign-and-go of this same raid still running: the horn's late signers would take its place)
+    const running = live.get(n);
+    if (running && !running.over) {
+        say(`#${n} is running already (a dev start) - ${going.length} signed for it left out`);
+        return;
+    }
     const raid = {
         n, theme: raidThemeOf(n), seed: (0, exports.raidSeedOf)(n), placeId: (0, exports.raidPlaceOf)(n), startsAt, endsAt: startsAt + exports.RAID_LENGTH_MS,
         members: new Map(going.map(s => [s.socketId, { ...s, kills: 0, arrived: false }])),
@@ -283,7 +292,9 @@ function finish(raid, result) {
     // the chests nobody got to go with the cave
     hooks.clearTreasures?.(raid.placeId);
     // kept a little while: a late "raid-leave" or a kill in flight finds it, and does nothing
-    setTimeout(() => live.delete(raid.n), 60000);
+    // (only if it is still this raid there: a dev server can run the same number again inside the minute)
+    setTimeout(() => { if (live.get(raid.n) === raid)
+        live.delete(raid.n); }, 60000);
 }
 // ── A CROSSING ──────────────────────────────────────────────────────────────────────────────
 const finishersOf = (raid) => raid.finishers.map(f => ({ owner: f.owner, name: f.name, ms: f.ms, kills: 0 }));
@@ -304,7 +315,9 @@ function finishCourse(raid, result) {
     };
     if (result !== "empty")
         members.filter(m => !m.done).forEach(m => hooks.io.to(m.socketId).emit("raid-over", { ...shared, spoils: null }));
-    setTimeout(() => live.delete(raid.n), 60000);
+    // (only if it is still this raid there: a dev server can run the same number again inside the minute)
+    setTimeout(() => { if (live.get(raid.n) === raid)
+        live.delete(raid.n); }, 60000);
 }
 /** A raider says they're on a crossing's goal (registerRaidSocket "raid-goal"): true when it holds. */
 function reachGoal(raid, socketId, player) {
@@ -484,7 +497,22 @@ function registerRaidSocket(socket, safeOn) {
         for (const [id, s] of muster)
             if (s.owner === owner && id !== socket.id)
                 muster.delete(id);
-        muster.set(socket.id, { socketId: socket.id, owner, name, lvl: Math.max(1, Math.min(999, Math.floor(Number(me?.lvl ?? data?.lvl) || 1))) });
+        const lvl = Math.max(1, Math.min(999, Math.floor(Number(me?.lvl ?? data?.lvl) || 1)));
+        // the level this socket joined the world at (index.ts) - the payload's only where the world doesn't follow
+        if (lvl < exports.RAID_MIN_LEVEL)
+            return socket.emit("raid-notice", { text: `Raids open at level ${exports.RAID_MIN_LEVEL}.` });
+        muster.set(socket.id, { socketId: socket.id, owner, name, lvl });
+        // DEV (the user, 2026-12-12): a client in dev mode asks to go now, not at the horn - and a dev server
+        // (index.ts devNow: a local tcp, or DEBUG_COMMANDS=on) sounds it for this muster at once. The same raid
+        // the panel shows (the clients read its number off the clock); it runs its full length from now.
+        // The live server ignores the ask - the sign stands, for the horn
+        if (data?.now === true && hooks.devNow?.()) {
+            say(`#${musterFor} sounded early (a dev sign-and-go) by ${name}`);
+            begin(musterFor, nowMs());
+            muster.clear();
+            hooks.io.emit("raid-roster", { n: musterFor, signed: [] });
+            return socket.emit("raid-state", state());
+        }
         hooks.io.emit("raid-roster", { n: musterFor, signed: rosterOf() });
         socket.emit("raid-state", state());
     });
