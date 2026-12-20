@@ -102,6 +102,7 @@ export const PLACES: Place[] = [
     duel(202, "Vesper's Dueling Grounds"),
     duel(203, "Ilvara's Dueling Grounds"),
     duel(204, "Sable's Dueling Grounds"),
+    duel(206, "Vireholt's Tiltyard"),
 ]
 
 export const placeById = (placeId: number) => PLACES.find(place => place.placeId === placeId)

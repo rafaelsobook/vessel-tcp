@@ -49,14 +49,14 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["turningyear", "The Turning Year", 4], ["highnoon", "High Noon", 4],
     // the High and Legendary skills of 2026-12-05 (client skills/moves.js) - the ten Basic ones are on the
     // witches' shelves (client npcDetails.js)
-    ["prismlance", "Prism Lance", 2], ["pendulum", "The Pendulum", 2], ["lodestone", "Lodestone", 2],
+    ["prismlance", "Prism Lance", 2], ["pendulum", "The Gaze of Seryth", 2], ["lodestone", "Lodestone", 2],
     ["crowmurder", "Murder of Crows", 2], ["avalanche", "Avalanche", 2], ["stonesonata", "Stone Sonata", 2],
     ["wildfire", "Wildfire Seed", 2], ["thunderdrum", "Seryth's Hound", 2], ["riptide", "Riptide", 2],
     ["grapple", "Grappling Chain", 2],
     ["checkmate", "The Fallen Eight", 3], ["cometlasso", "Comet Lasso", 3], ["glasscathedral", "Glass Cathedral", 3],
     ["thousandcranes", "Thousand Cranes", 3], ["constellation", "Constellation", 3], ["lavasurf", "Lava Surf", 3],
-    ["guillotine", "The Guillotine", 3], ["puppeteer", "The Puppeteer", 3], ["whalefall", "Whale Fall", 3],
-    ["skyanchor", "Sky Anchor", 3],
+    ["guillotine", "Dawnroot's Hold", 3], ["puppeteer", "The Puppeteer", 3], ["whalefall", "Whale Fall", 3],
+    ["skyanchor", "Kharos Falling", 3],
     // the halo of swords (client skills/mechanics/bladehalo.js) - a God tier, 3 copies a world like every rank 4
     ["bladehalo", "Halo of Blades", 4],
     // the High skills of 2026-12-06 (the ten Elite ones of that day are on the witches' shelves) - jacobsladder and

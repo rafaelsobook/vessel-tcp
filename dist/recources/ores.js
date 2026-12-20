@@ -6,6 +6,7 @@ exports.makeOre = makeOre;
 const tools_1 = require("../tools/tools");
 const dungeonLayouts_1 = require("./dungeonLayouts");
 const castles_1 = require("./castles");
+const crags_1 = require("./crags");
 const crystalHollows_1 = require("./crystalHollows");
 const hiddenPlaces_1 = require("./hiddenPlaces");
 // every swing takes one; 100 swings and it's worked out
@@ -148,7 +149,8 @@ function openworldOres() {
         const dist = OPENWORLD_MIN_DIST + Math.random() * (OPENWORLD_MAX_DIST - OPENWORLD_MIN_DIST);
         const x = OPENWORLD_CENTER.x + Math.cos(angle) * dist;
         const z = OPENWORLD_CENTER.z + Math.sin(angle) * dist;
-        if ((0, castles_1.isNearCastle)(x, z, CASTLE_MARGIN))
+        // not in a castle, nor in one of the crags' solid rock (crags.ts)
+        if ((0, castles_1.isNearCastle)(x, z, CASTLE_MARGIN) || (0, crags_1.isInCrag)(x, z, 4))
             continue;
         ores.push(makeOre(rollWildVein(), { x, y: 0, z }, OPENWORLD_PLACE_ID));
     }

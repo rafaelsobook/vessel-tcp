@@ -4,6 +4,7 @@ exports.OPENWORLD_MUSHROOMS = void 0;
 const tools_1 = require("../tools/tools");
 const mushroomLibrary_1 = require("./mushroomLibrary");
 const castles_1 = require("./castles");
+const crags_1 = require("./crags");
 // Mushrooms out in the open world (placeId 888) - picked exactly like the
 // dungeon ones (mushroomsInDungeon.ts): the client's createmushroom.js
 // renders them and runs the walk-up + click-to-pick flow, index.ts's
@@ -49,7 +50,7 @@ function openworldClusters() {
         const dist = MIN_DIST + Math.random() * (MAX_DIST - MIN_DIST);
         const cx = OPENWORLD_CENTER.x + Math.cos(angle) * dist;
         const cz = OPENWORLD_CENTER.z + Math.sin(angle) * dist;
-        if ((0, castles_1.isNearCastle)(cx, cz, CASTLE_MARGIN + CLUSTER_RADIUS))
+        if ((0, castles_1.isNearCastle)(cx, cz, CASTLE_MARGIN + CLUSTER_RADIUS) || (0, crags_1.isInCrag)(cx, cz, CLUSTER_RADIUS))
             continue;
         // 0 at the spawn's edge .. 1 at the far edge - mushroomLibrary.ts's minDepth
         const { kind } = (0, mushroomLibrary_1.rollMushroomKind)((dist - MIN_DIST) / (MAX_DIST - MIN_DIST));

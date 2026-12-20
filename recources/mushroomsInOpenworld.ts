@@ -1,6 +1,7 @@
 import { randNumString } from "../tools/tools"
 import { rollMushroomKind } from "./mushroomLibrary"
 import { isNearCastle } from "./castles"
+import { isInCrag } from "./crags"
 import { Tmushroom } from "./mushroomsInDungeon"
 
 // Mushrooms out in the open world (placeId 888) - picked exactly like the
@@ -51,7 +52,7 @@ function openworldClusters(): Tmushroom[] {
         const dist = MIN_DIST + Math.random() * (MAX_DIST - MIN_DIST)
         const cx = OPENWORLD_CENTER.x + Math.cos(angle) * dist
         const cz = OPENWORLD_CENTER.z + Math.sin(angle) * dist
-        if (isNearCastle(cx, cz, CASTLE_MARGIN + CLUSTER_RADIUS)) continue
+        if (isNearCastle(cx, cz, CASTLE_MARGIN + CLUSTER_RADIUS) || isInCrag(cx, cz, CLUSTER_RADIUS)) continue
 
         // 0 at the spawn's edge .. 1 at the far edge - mushroomLibrary.ts's minDepth
         const { kind } = rollMushroomKind((dist - MIN_DIST) / (MAX_DIST - MIN_DIST))

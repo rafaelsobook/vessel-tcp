@@ -24,6 +24,7 @@ exports.generateScorpionBoss = generateScorpionBoss;
 const tools_1 = require("../tools/tools");
 const coreDetails_1 = require("../recources/coreDetails");
 const castles_1 = require("../recources/castles");
+const crags_1 = require("../recources/crags");
 const witchTowers_1 = require("../recources/witchTowers");
 const safeZones_1 = require("../recources/safeZones");
 const meatLoots_1 = require("../recources/meatLoots");
@@ -1176,7 +1177,8 @@ function generateEnemies(base, total, placeId, areaSize, areaType, centerX, cent
         // placed on purpose and left alone.
         // A safe zone (safeZones.ts - the Leadale guard post) is kept clear
         // the same way, in any place.
-        const rollAgain = () => (placeId === 888 && ((0, castles_1.isNearCastle)(x, z, CASTLE_SPAWN_MARGIN) || keepOut?.(x, z))) || (0, safeZones_1.isInSafeSpawnZone)(placeId, x, z);
+        // (nor inside one of infterrain's crags - solid rock to the client - recources/crags.ts)
+        const rollAgain = () => (placeId === 888 && ((0, castles_1.isNearCastle)(x, z, CASTLE_SPAWN_MARGIN) || (0, crags_1.isInCrag)(x, z, 6) || keepOut?.(x, z))) || (0, safeZones_1.isInSafeSpawnZone)(placeId, x, z);
         for (let tries = 0; areaType !== "fixed" && rollAgain() && tries < 20; tries++) {
             const again = scatterPosition(areaType, half, minRadius, maxRadius);
             x = again.x + centerX;

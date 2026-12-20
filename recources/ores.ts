@@ -1,6 +1,7 @@
 import { randNumString } from "../tools/tools"
 import { DUNGEONS } from "./dungeonLayouts"
 import { isNearCastle } from "./castles"
+import { isInCrag } from "./crags"
 import { CRYSTAL_HOLLOW_SPOTS } from "./crystalHollows"
 import { HIDDEN_PLACES } from "./hiddenPlaces"
 
@@ -183,7 +184,8 @@ function openworldOres(): Tore[] {
         const dist = OPENWORLD_MIN_DIST + Math.random() * (OPENWORLD_MAX_DIST - OPENWORLD_MIN_DIST)
         const x = OPENWORLD_CENTER.x + Math.cos(angle) * dist
         const z = OPENWORLD_CENTER.z + Math.sin(angle) * dist
-        if (isNearCastle(x, z, CASTLE_MARGIN)) continue
+        // not in a castle, nor in one of the crags' solid rock (crags.ts)
+        if (isNearCastle(x, z, CASTLE_MARGIN) || isInCrag(x, z, 4)) continue
         ores.push(makeOre(rollWildVein(), { x, y: 0, z }, OPENWORLD_PLACE_ID))
     }
     return ores

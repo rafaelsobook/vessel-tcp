@@ -2,6 +2,7 @@ import { randNumString } from "../tools/tools"
 import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot } from "./coreDetails"
 import { OPENWORLD_GRAVEYARDS, ghostsForGraveyard } from "./graveyards"
 import { DUNGEON_ENEMIES } from "./enemiesInDungeon"
+import { castleDummies } from "./castleDummies"
 import { SLIME_BASH_ATTACK } from "./enemyAttacks"
 import { generateSlimes, generateFireSlimes, generateElectricSlimes, generateMonoliths, generateLesserDemons, generateDarkSlimes, generateWildDeer, generateGhosts, generateStrayWolves, generateStandingWolf, scaledHp, scaledExp } from "../generate-datas/genenemy"
 
@@ -306,6 +307,8 @@ export default [
     // procedural dungeons (placeId 12) - ghosts through the rooms, a lesser
     // demon boss on the dais; placement lives in enemiesInDungeon.ts
     ...DUNGEON_ENEMIES,
+    // the castles' training dummies (openworld, placeId 888) - three in every drill yard; they swing back
+    ...castleDummies(),
     // {...enemyInterface,
     //     _id: `${randNumString()}`,
     //     x: 3.6,

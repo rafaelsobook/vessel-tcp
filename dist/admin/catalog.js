@@ -66,6 +66,7 @@ exports.PLACES = [
     duel(202, "Vesper's Dueling Grounds"),
     duel(203, "Ilvara's Dueling Grounds"),
     duel(204, "Sable's Dueling Grounds"),
+    duel(206, "Vireholt's Tiltyard"),
 ];
 const placeById = (placeId) => exports.PLACES.find(place => place.placeId === placeId);
 exports.placeById = placeById;

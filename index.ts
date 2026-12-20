@@ -29,12 +29,15 @@ import { rollBotLevelReward, botTypeFor, botDamageAfterArmor } from "./recources
 import { getWeather, getWeatherState, rollWeather, setWeather, WEATHER_ROLL_INTERVAL_MS } from "./recources/weather"
 import { getDayNightState, setTimeOfDay, isNightTime, DAY_NIGHT_SYNC_INTERVAL_MS } from "./recources/dayNight"
 import { createUndeadDirector } from "./recources/undead"
+import { CompanionBrain, buildCompanionLoadout, initCompanions } from "./recources/companion"
+import type { CompanionWorld, CompanionKind } from "./recources/companion"
 // the master control's eyes on players (anti-cheat flags, the Watch tab) and the
 // real-money kill payouts (VesselPay) - both decided here, never by a client
 import { watchJoin, watchLeave, watchMove, watchHit, watchEvent, raiseFlag } from "./admin/watch"
 import { startEconomy, verifySession, payKill, onLeave as economyOnLeave, getSettings as economySettings, forfeit as forfeitWallet, requestRegistration } from "./admin/economy"
 import { faker } from "@faker-js/faker"
 import { isNearCastle } from "./recources/castles"
+import { isInCrag } from "./recources/crags"
 import { isNearWitchTower } from "./recources/witchTowers"
 import { isInSafeSpawnZone, isPlausiblySafe } from "./recources/safeZones"
 import { setupPvp, registerPvpSocket, pvpOnDisconnect, pvpOnPlace, isPartyMates } from "./recources/pvp"
@@ -216,6 +219,11 @@ type Tplayers = {
     // followOwnerId are kept in sync by those two handlers alone, never
     // independently.
     servantOfOwnerId?: string,
+    // a COMPANION (recources/companion.ts - the dev "g" key's): the player it is sworn
+    // to, and what it is - its calling and the one metal its whole set is in. The
+    // client reads both (client/src/npc/companion.js)
+    companionOf?: string,
+    companion?: { kind: CompanionKind, metal: string },
 }
 
 // same shape/expertise-per-class mapping as server/models/charDetM.js's own
@@ -328,7 +336,9 @@ let gates: unknown[] = []
 // spawnBot's own comment) - this array is purely server-side bookkeeping so
 // a bot's own Brain instance (and its setInterval/setTimeout timers) can be
 // found and torn down later, keyed by the same `owner` id.
-let bots: { player: Tplayers, brain: Brain, goalInterval: ReturnType<typeof setInterval>, wakeInterval: ReturnType<typeof setInterval> }[] = []
+// A companion (recources/companion.ts) is a bot too, with its own brain and no
+// goal/wake timers.
+let bots: { player: Tplayers, brain: Brain | CompanionBrain, goalInterval?: ReturnType<typeof setInterval>, wakeInterval?: ReturnType<typeof setInterval> }[] = []
 let spawnBotsEnabled = false
 // client's sockets/botSensor.js's own periodic report - tcp has no idea
 // where trees/buildings/decorations are otherwise (all client-only scene
@@ -372,6 +382,35 @@ console.log(`[hidden hoards] ${describeHoards()}`)
 // supersede the first one's timer instead of racing it: only the MOST
 // RECENT bind's own setTimeout is allowed to actually clear _disabled
 const enemyBindTokens = new Map<string, number>()
+// A bind on an enemy - a skill's seal, a weapon's stun (the "enemyBind" handler
+// below), a companion's hammer slam (recources/companion.ts). This server holds
+// the timer: _disabled on now, off when it runs out, never on a client's word.
+function bindEnemyFor(targetId: string, shape: string, bindDuration: number, currentPlaceId: number){
+    const enemyTarg = tcpEnemies.find(ene => ene._id === targetId)
+    if(!enemyTarg) return log("not found enemy to bind ", targetId)
+    if(!(bindDuration > 0)) return
+
+    enemyTarg._disabled = true
+    io.emit("enemy-bound", { targetId, shape, bindDuration, currentPlaceId })
+
+    // a second bind landing before this one's timer expires shouldn't
+    // let THIS timer clear _disabled early once ITS shorter/earlier
+    // duration runs out - only the most recent bind's own timer is
+    // allowed to actually turn it back off (see enemyBindTokens above)
+    const myToken = (enemyBindTokens.get(targetId) ?? 0) + 1
+    enemyBindTokens.set(targetId, myToken)
+
+    setTimeout(() => {
+        if(enemyBindTokens.get(targetId) !== myToken) return // a newer bind has since taken over
+        enemyBindTokens.delete(targetId)
+        // may have died (and been filtered out of tcpEnemies) by now -
+        // either way still broadcast enemy-unbound so every client's
+        // local bind visual/timer gets cleaned up
+        const stillBound = tcpEnemies.find(ene => ene._id === targetId)
+        if(stillBound) stillBound._disabled = false
+        io.emit("enemy-unbound", { targetId, currentPlaceId })
+    }, bindDuration * 1000)
+}
 
 
 app.get("/", (req, res) => {
@@ -506,7 +545,8 @@ function respawnLater(dead: any){
             // fresh 3-10% ("enemyWillFlee", genenemy.ts rollFleeAt)
             _hasFled: false,
             _fleeUntil: 0,
-            fleeAt: rollFleeAt(),
+            // (one that never runs - a castle's training dummy - keeps its 0)
+            fleeAt: dead.neverFlees ? 0 : rollFleeAt(),
         })
         io.emit("enemy-respawned", tcpEnemies)
     }, details.respawnTime)
@@ -621,7 +661,7 @@ function registerTargetIfNone(enemyId: string, targetId: string, dirTarg: any) {
     if(!enemyTarg) return
     if(enemyTarg._targetId) return
     // nobody under the guards' protection (safeZones.ts) becomes a target, nor anyone riding a cart
-    if(isPlayerInSafeZone(targetId) || isInvulnerable(targetId)) return
+    if(shelteredFrom(enemyTarg, targetId) || isInvulnerable(targetId)) return
     // it just gave up on them ("enemyGiveUp") - a sighting already on its way doesn't take them straight back
     const gaveUp = (enemyTarg as any)._gaveUpOn
     if(gaveUp && gaveUp.owner === targetId && Date.now() - gaveUp.at < GIVE_UP_HOLD_MS) return
@@ -716,6 +756,14 @@ function isPlayerInSafeZone(owner: string){
     const pl = players.find(p => p.owner === owner)
     return !!pl && isSafe(pl)
 }
+// safe from THIS enemy? A castle's own training dummies (recources/castleDummies.ts - .castle) stand
+// inside its walls and still swing at whoever steps up to them there - nothing else reaches in.
+// The client's tools/safeZones.js isShelteredFrom is the same rule
+function shelteredFrom(enemy: any, owner: string){
+    const pl = players.find(p => p.owner === owner)
+    if(!pl || !isSafe(pl)) return false
+    return !(enemy?.castle && pl.insideSafezone?.name === enemy.castle)
+}
 // IN A CART - see IsInVulnerable on Tplayers. A real player only (bots never ride).
 // Five minutes covers the longest caravan ride, out to the far lands, with room to spare.
 const RIDE_INVULNERABLE_MAX_MS = 5 * 60 * 1000
@@ -798,6 +846,9 @@ function applyDamageToBot(targetId: string, dmg: number): boolean {
 function releaseServantsOf(ownerId: string){
     bots.forEach(b => {
         if(b.player.servantOfOwnerId !== ownerId) return
+        // a companion is sworn for life - it waits for them through a change of
+        // place (this runs on "dispose" too), and leaves with them on a disconnect
+        if(b.player.companionOf) return
         b.player.servantOfOwnerId = undefined
         b.brain.setFollowOwner(null)
         io.emit("bot-servant-updated", { botOwnerId: b.player.owner, servantOfOwnerId: null })
@@ -821,6 +872,170 @@ const undead = createUndeadDirector({
     openworldPlayers: () => players.filter(pl => isRealPlayer(pl) && pl.currentPlace?.placeId === 888 && pl.pos && !isSafe(pl) && !isInvulnerable(pl.owner)),
     isNight: isNightTime,
 })
+
+// COMPANIONS (recources/companion.ts) - the dev "g" key's: one at its owner's side,
+// sworn to them, a bot (`bots`, `players`) with a brain of its own. Pressing it
+// again sends the one there away and calls up a new face.
+initCompanions((event, data) => io.emit(event, data))
+const MAX_COMPANIONS_PER_OWNER = 1
+function companionsOf(ownerId: string){
+    return bots.filter(b => b.player.companionOf === ownerId && b.brain instanceof CompanionBrain)
+}
+function companionBrainOf(botOwner: string): CompanionBrain | null {
+    if(typeof botOwner !== "string" || !botOwner.startsWith("bot_")) return null
+    const b = bots.find(other => other.player.owner === botOwner)
+    return b && b.brain instanceof CompanionBrain ? b.brain : null
+}
+// it leaves: off every list now, a puff of smoke on every screen, its body gone after
+function dismissCompanion(b: typeof bots[number], { farewell = false } = {}){
+    if(!(b.brain instanceof CompanionBrain)) return
+    if(farewell) b.brain.farewell()
+    b.brain.destroy()
+    const id = b.player.owner
+    const placeId = b.player.currentPlace.placeId
+    bots = bots.filter(other => other.player.owner !== id)
+    players = players.filter(pl => pl.owner !== id)
+    releaseEnemiesTargeting(id)
+    io.emit("companion-action", { ownerId: id, kind: "depart", x: b.player.pos.x, z: b.player.pos.z, yaw: b.player.dirYaw ?? 0 })
+    setTimeout(() => io.emit("removeChar", { ownerId: id, playerName: b.player.name, placeId }), 900)
+}
+// the way a player faces, off their own reported look target
+function facingOf(pl: Tplayers){
+    const d: any = pl.dirTarg
+    if(d && Number.isFinite(d.x) && Number.isFinite(d.z)){
+        const fx = d.x - pl.pos.x, fz = d.z - pl.pos.z
+        if(Math.hypot(fx, fz) > 0.01) return Math.atan2(fx, fz)
+    }
+    return 0
+}
+function companionClass(kind: CompanionKind, lvl: number): CharacterClass {
+    return {
+        warbringer: { experties: "sword", lvl: kind === "sword" ? lvl : 0 },
+        runecaller: { experties: "staff", lvl: kind === "staff" ? lvl : 0 },
+        duskrunner: { experties: "pickaxe", lvl: 0 },
+        soulmender: { experties: "axe", lvl: kind === "axe" ? lvl : 0 },
+    }
+}
+// what a companion needs of this server's world (recources/companion.ts CompanionWorld)
+function companionWorld(me: Tplayers, ownerId: string): CompanionWorld {
+    const placeId = () => me.currentPlace.placeId
+    return {
+        owner: () => players.find(pl => pl.owner === ownerId) ?? null,
+        enemies: () => tcpEnemies.filter(enem => enem.currentPlaceId === placeId()),
+        undead: () => placeId() === 888 ? undead.list() : [],
+        obstacles: () => obstaclesByPlace[placeId()] ?? [],
+        // the same applyDamageToEnemy a player's own hit goes through - it kills,
+        // everyone sees the number, the monster notices who hit it
+        hitEnemy: (enemyId, dmg, hit) => {
+            const lethal = applyDamageToEnemy({
+                targetId: enemyId,
+                dmgDetails: { physicalDmg: dmg, weaponDmg: 0, magicDmg: 0, accuracy: 1, isPhysicalDmg: hit.isPhysical, isCritical: hit.isCritical, weaponType: hit.weaponType },
+                playerId: me.owner,
+                currentPlaceId: placeId(),
+                isPhysical: hit.isPhysical,
+                effectsWhenHit: hit.effectsWhenHit,
+            })
+            if(!lethal) registerTargetIfNone(enemyId, me.owner, me.pos)
+            return lethal
+        },
+        hitUndead: (undeadOwner, dmg, hit) => {
+            undead.takeHit(undeadOwner, dmg, me.owner, !hit.isPhysical, { isCritical: hit.isCritical, effectsWhenHit: hit.effectsWhenHit })
+        },
+        // a taunt: the monster turns on it, whoever it was after - told to every
+        // client the way any change of target is
+        pullAggro: enemyId => {
+            const enem = tcpEnemies.find(e => e._id === enemyId)
+            if(!enem || enem._targetId === me.owner) return
+            enem._targetId = me.owner
+            enem._dirTarg = { x: me.pos.x, y: 0, z: me.pos.z }
+            Object.assign(enem, { _fleeUntil: 0 })
+            io.emit("registered-playerAsEnemy", tcpEnemies)
+        },
+        stunEnemy: (enemyId, seconds) => bindEnemyFor(enemyId, "stun", seconds, placeId()),
+        // its words reach its owner alone - a line in their chat, not the world's
+        say: text => {
+            const owner = players.find(pl => pl.owner === ownerId)
+            if(!owner?.socketId || !text) return
+            io.to(owner.socketId).emit("worldChatMessage", { playerId: me.owner, name: me.name, message: text, companion: true })
+        },
+        healOwner: (amount, from) => io.emit("companion-heal", { ownerId: me.owner, targetId: ownerId, amount, currentPlaceId: placeId(), from }),
+        swingSeen: (pos, dirTarg, animName) => { if(placeId() === 888) undead.onPlayerSwing(me.owner, pos, dirTarg, animName) },
+        castSkills: BOT_CAST_SKILLS,
+        casterStats: BOT_CASTER_STATS,
+    }
+}
+// One at their side: a random vessel, calling, level 20-30 and a whole set in one
+// metal (buildCompanionLoadout). The one already there leaves.
+function spawnCompanion(owner: Tplayers){
+    // the oldest leave to make room
+    const mine = companionsOf(owner.owner)
+    mine.slice(0, Math.max(0, mine.length - MAX_COMPANIONS_PER_OWNER + 1)).forEach(b => dismissCompanion(b))
+    if(bots.length >= MAX_BOTS) return log(`[companion] no room - ${MAX_BOTS} bots already`)
+    if(!owner.pos || !owner.currentPlace) return
+    const loadout = buildCompanionLoadout()
+    const vessel = pickOne(BOT_VESSELS)
+    const id = generateUniqueBotOwner()
+    // in at their shoulder, behind them, turned to them
+    const facing = facingOf(owner)
+    const ang = facing + (Math.random() < 0.5 ? 1 : -1) * 2.3
+    const x = owner.pos.x + Math.sin(ang) * BOT_BESIDE_OFFSET_DIST
+    const z = owner.pos.z + Math.cos(ang) * BOT_BESIDE_OFFSET_DIST
+    const yaw = Math.atan2(owner.pos.x - x, owner.pos.z - z)
+    const companion: Tplayers = {
+        socketId: `bot-socket-${id}`,
+        owner: id,
+        name: pickBotName(vessel),
+        lvl: loadout.lvl,
+        vessel,
+        cloth: pickOne(BOT_CLOTH),
+        pants: pickOne(BOT_PANTS),
+        hair: vessel === "doll" ? pickOne(BOT_DOLL_HAIR) : pickOne(BOT_HAIR),
+        boots: pickOne(BOT_BOOTS),
+        clothColor: pickOne(BOT_COLORS) as any,
+        pantsColor: pickOne(BOT_COLORS) as any,
+        hairColor: pickOne(BOT_COLORS) as any,
+        skinColor: pickOne(BOT_SKIN),
+        race: "human",
+        currentPlace: owner.currentPlace,
+        _moving: false,
+        _minning: false,
+        _attacking: false,
+        mode: "idle",
+        pos: { x, y: RESTING_Y, z },
+        dirTarg: { x: x + Math.sin(yaw), y: 0, z: z + Math.cos(yaw) },
+        dirYaw: yaw,
+        items: loadout.items,
+        skills: [],
+        hasWeapon: true,
+        weaponBlocking: false,
+        magicBlocking: false,
+        IsInVulnerable: false,
+        hp: loadout.maxHp,
+        maxHp: loadout.maxHp,
+        exp: 0,
+        maxExp: loadout.maxExp,
+        characterclass: companionClass(loadout.kind, loadout.lvl),
+        servantOfOwnerId: owner.owner,
+        companionOf: owner.owner,
+        companion: { kind: loadout.kind, metal: loadout.metal },
+    }
+    players.push(companion)
+    const brain = new CompanionBrain(companion, owner.owner, loadout.kind, loadout.metal, companionWorld(companion, owner.owner))
+    brain.updateObstacles(obstaclesByPlace[owner.currentPlace.placeId] ?? [])
+    bots.push({ player: companion, brain })
+    // the snapshot every client builds bodies from (join-world's own) - no isBot:
+    // a companion isn't announced to the world
+    io.emit("userJoined", {
+        currentPlaceId: companion.currentPlace.placeId, newPlayerName: companion.name,
+        players, placesMD, tcpEnemies, quests,
+        treasures, bonfires, trunks, structures, grains, mushrooms, ores, struckWeapons,
+        weather: getWeatherState(),
+        dayNight: getDayNightState(),
+        north: getNorthState()
+    })
+    brain.greet(vessel)
+    log(`[companion] ${companion.name} (${vessel}, ${loadout.kind}, ${loadout.metal}, lvl ${loadout.lvl}) sworn to ${owner.name}`)
+}
 
 // duels and parties (recources/pvp.ts) - who is who comes from the live players list
 setupPvp(io as any, () => players as any)
@@ -1111,10 +1326,16 @@ io.on("connection", (socket: Socket) => {
         // sweep instead for enemies, nothing equivalent for players yet) -
         // not a new gap this feature introduces.
         bots.forEach(b => {
-            if(b.player.servantOfOwnerId !== data.owner) return
+            if(b.player.servantOfOwnerId !== data.owner && b.player.companionOf !== data.owner) return
             const angle = Math.random() * Math.PI * 2
             const newX = data.pos.x + Math.cos(angle) * BOT_BESIDE_OFFSET_DIST
             const newZ = data.pos.z + Math.sin(angle) * BOT_BESIDE_OFFSET_DIST
+            // a companion (recources/companion.ts) leaves the place it was in on
+            // everyone's screen there, not just the one it walks into
+            const oldPlaceId = b.player.currentPlace?.placeId
+            if(b.player.companionOf && oldPlaceId !== undefined && oldPlaceId !== data.currentPlace?.placeId){
+                io.emit("removeChar", { ownerId: b.player.owner, playerName: b.player.name, placeId: oldPlaceId })
+            }
             b.player.currentPlace = data.currentPlace
             b.player.pos = { x: newX, y: RESTING_Y, z: newZ }
             b.brain.teleport(newX, newZ)
@@ -1180,22 +1401,23 @@ io.on("connection", (socket: Socket) => {
         spawnBotsEnabled = !spawnBotsEnabled
         console.log(`[bots] spawning ${spawnBotsEnabled ? "ENABLED" : "disabled"}`)
     })
-    // debug convenience - drops exactly one caster-attitude bot right next
-    // to whoever pressed the key (inputMovement.js's own "g" debug key),
-    // instead of waiting on the random 5s interval/random place/random
-    // attitude the toggle above otherwise relies on. Small random offset
-    // so it doesn't spawn literally overlapping the requester's own body.
+    // the dev "g" key (inputMovement.js): a COMPANION at the side of whoever
+    // pressed it (recources/companion.ts) - a random vessel, calling, level 20-30,
+    // a full set in one metal. Again: the one there goes, a new one comes.
+    // Where they stand is this server's own record of them, not the payload's.
     safeOn(socket, "spawn-bot-near-me", data => {
         if(!debugAllowed(socket, "spawn-bot-near-me")) return
-        const angle = Math.random() * Math.PI * 2
-        spawnBot({
-            attitudeName: "caster",
-            pos: {
-                x: data.pos.x + Math.cos(angle) * BOT_BESIDE_OFFSET_DIST,
-                z: data.pos.z + Math.sin(angle) * BOT_BESIDE_OFFSET_DIST,
-            },
-            currentPlace: data.currentPlace,
-        })
+        const owner = players.find(pl => pl.owner === (socket as any).data?.owner)
+        if(!owner) return
+        if(!owner.pos && data?.pos) owner.pos = { x: data.pos.x, y: RESTING_Y, z: data.pos.z }
+        spawnCompanion(owner)
+    })
+    // a companion's owner's own hp, from their client (client npc/companion.js) -
+    // a staff-carrier mends them when it runs low
+    safeOn(socket, "companion-owner-vitals", data => {
+        const owner = (socket as any).data?.owner
+        if(!owner) return
+        companionsOf(owner).forEach(b => (b.brain as CompanionBrain).setOwnerVitals(Number(data?.hp), Number(data?.maxHp)))
     })
 
     // client's createcharacter.js own new bot-interaction proximity prompt
@@ -1223,6 +1445,11 @@ io.on("connection", (socket: Socket) => {
         const targetBot = bots.find(b => b.player.owner === botOwnerId)
         if(!targetBot) return
         if(targetBot.player.servantOfOwnerId !== ownerId) return
+        // a companion is sworn for life - sent off, it leaves
+        if(targetBot.brain instanceof CompanionBrain){
+            if(ownerId === (socket as any).data?.owner) dismissCompanion(targetBot, { farewell: true })
+            return
+        }
 
         targetBot.player.servantOfOwnerId = undefined
         targetBot.brain.setFollowOwner(null)
@@ -1550,6 +1777,8 @@ io.on("connection", (socket: Socket) => {
         // any undead close in front of the swing may roll out of it or block -
         // likelier the more often it's seen this same swing (undead.ts readLevel)
         undead.onPlayerSwing(owner, pos, dirTarg, animName)
+        // their companion sees them fighting (recources/companion.ts)
+        companionsOf(owner).forEach(b => (b.brain as CompanionBrain).noteOwnerAttack())
     })
     safeOn(socket, "activate-skill", data => {
         const { ownerId, skill, currentPlaceId } = data
@@ -1569,6 +1798,8 @@ io.on("connection", (socket: Socket) => {
                 break
         }
         io.emit("skillactivated", data)
+        // a spell cast is a fight joined, for their companion (recources/companion.ts)
+        if(skill?.isActive && skill.name !== "flexaura") companionsOf(ownerId).forEach(b => (b.brain as CompanionBrain).noteOwnerAttack())
     })
     // A CAST RELEASED - where a player's spell left and which way
     // (client/src/creations/skillEffects.js's releaseShot): casting while
@@ -1754,6 +1985,8 @@ io.on("connection", (socket: Socket) => {
         if(victim) watchEvent(data.playerId, "pvp", `hit ${victim.name ?? "a player"} for ${Math.round(Number(data.dmgDetails?.weaponDmg || data.dmgDetails?.physicalDmg || 0))}`)
         // party members can't hurt each other (recources/pvp.ts)
         if(isPartyMates(data?.playerId, data?.targetId)) return
+        // nor anyone their own companion (recources/companion.ts)
+        if(companionBrainOf(data?.targetId)?.ownerId === data?.playerId) return
         // nobody in a cart is hit, and nobody in a cart hits
         if(isInvulnerable(data?.targetId) || isInvulnerable(data?.playerId)) return
         const rawDmg = data.dmgDetails.weaponDmg ? data.dmgDetails.weaponDmg : data.dmgDetails.physicalDmg
@@ -1793,29 +2026,7 @@ io.on("connection", (socket: Socket) => {
     // client to report "time's up" (a client could lag, disconnect, or lie).
     safeOn(socket, "enemyBind", data => {
         const { targetId, shape, bindDuration, currentPlaceId } = data
-        const enemyTarg = tcpEnemies.find(ene => ene._id === targetId)
-        if(!enemyTarg) return log("not found enemy to bind ", targetId)
-
-        enemyTarg._disabled = true
-        io.emit("enemy-bound", { targetId, shape, bindDuration, currentPlaceId })
-
-        // a second bind landing before this one's timer expires shouldn't
-        // let THIS timer clear _disabled early once ITS shorter/earlier
-        // duration runs out - only the most recent bind's own timer is
-        // allowed to actually turn it back off (see enemyBindTokens above)
-        const myToken = (enemyBindTokens.get(targetId) ?? 0) + 1
-        enemyBindTokens.set(targetId, myToken)
-
-        setTimeout(() => {
-            if(enemyBindTokens.get(targetId) !== myToken) return // a newer bind has since taken over
-            enemyBindTokens.delete(targetId)
-            // may have died (and been filtered out of tcpEnemies) by now -
-            // either way still broadcast enemy-unbound so every client's
-            // local bind visual/timer gets cleaned up
-            const stillBound = tcpEnemies.find(ene => ene._id === targetId)
-            if(stillBound) stillBound._disabled = false
-            io.emit("enemy-unbound", { targetId, currentPlaceId })
-        }, bindDuration * 1000)
+        bindEnemyFor(targetId, shape, bindDuration, currentPlaceId)
     })
     // dark magic's curse (see client's skillsData.js header comment,
     // skillEffects.js's hit handler - every dark-element skill's hit curses
@@ -1985,13 +2196,24 @@ io.on("connection", (socket: Socket) => {
         }
         // a swing still in flight at someone now under the guards'
         // protection (safeZones.ts), or riding a cart - dropped, and it doesn't re-take them
-        if(isPlayerInSafeZone(data.targetId) || isInvulnerable(data.targetId)) return
+        if(shelteredFrom(exist, data.targetId) || isInvulnerable(data.targetId)) return
         // out of its reach (tools/reach.ts, 2026-11-30): up on a floor above it, a ledge, the bridge
         // over a chasm - its blow can't land there, so it isn't relayed (nobody sees a swing that
         // hits them through a ceiling). Only a real player's height is real (a bot's is a resting
         // number - npcBrain.ts), and only when the attacking client said how high the enemy stands.
         // And never through a dungeon's wall. The target's own client checks it properly as it lands
         if(!blowCanReach(exist, pos, data.targetId, data.currentPlaceId)) return
+        // at a COMPANION (recources/companion.ts): every client in the place runs
+        // this monster's swing loop at a bot (worldsocket.js's
+        // "registered-playerAsEnemy") and each reports the swing - only its
+        // owner's client's report counts while they're there, so one swing is
+        // one blow
+        const companion = companionBrainOf(data.targetId)
+        if(companion){
+            const companionOwner = players.find(pl => pl.owner === companion.ownerId)
+            const ownerHere = companionOwner?.currentPlace?.placeId === data.currentPlaceId
+            if(ownerHere && (socket as any).data?.owner !== companion.ownerId) return
+        }
         tcpEnemies.forEach(enem => {
             if(data._id === enem._id){
                 enem._targetId = data.targetId
@@ -2001,6 +2223,13 @@ io.on("connection", (socket: Socket) => {
                 enem.z = pos.z
             }
         })
+        // ...and it sees the blow coming: it may roll out of it, or take it on its guard
+        let blowDmg = data.dmg
+        if(companion){
+            const seen = companion.onIncomingBlow(exist)
+            if(seen === "evade") blowDmg = 0
+            else if(seen === "block") blowDmg = Math.max(1, Math.round(blowDmg * companion.blockKeep))
+        }
 
         // a real player's own hp lives entirely client-side (their own
         // "enemy-attacked" handler deducts it locally, gated to
@@ -2017,8 +2246,9 @@ io.on("connection", (socket: Socket) => {
         // worth folding in, because the client's own "enemy-attacked" handler
         // reads dmg to pick blood vs the shrugged-off clang, and that comment
         // already calls that threshold "armor/toughness".
-        const dmgAfterArmor = mitigatedBotDamage(data.targetId, data.dmg)
-        applyDamageToBot(data.targetId, dmgAfterArmor)
+        // (a companion that rolled clear takes nothing at all)
+        const dmgAfterArmor = companion && !(blowDmg > 0) ? 0 : mitigatedBotDamage(data.targetId, blowDmg)
+        if(!companion || dmgAfterArmor > 0) applyDamageToBot(data.targetId, dmgAfterArmor)
 
         io.emit("enemy-attacked", { ...data, dmg: dmgAfterArmor })
     })
@@ -2216,6 +2446,9 @@ io.on("connection", (socket: Socket) => {
             releaseEnemiesTargeting(ownerId)
             // the undead that killed them stand over them, then fall apart
             undead.onPlayerGone(ownerId, "died")
+            // their companion kneels by them (recources/companion.ts) - and goes
+            // with them wherever they wake (join-world)
+            companionsOf(ownerId).forEach(b => (b.brain as CompanionBrain).noteOwnerDied())
             log("total of players after death " + players.length)
             io.emit('player-death', {ownerId: theUzer.owner, currentPlaceId})
         }
@@ -2234,6 +2467,13 @@ io.on("connection", (socket: Socket) => {
     safeOn(socket, "disconnect", () => {
         // off the raid muster, out of a raid (recources/raids.ts)
         raidOnDisconnect(socket.id)
+        // their companion leaves with them (recources/companion.ts) - here, not in
+        // removeCharacter: a change of place ("dispose") runs that too, and a
+        // companion goes through the door with its owner (join-world)
+        const leaver = (socket as any).data?.owner
+        if(leaver && !players.some(pl => pl.owner === leaver && pl.socketId !== socket.id)){
+            companionsOf(leaver).forEach(b => dismissCompanion(b))
+        }
         const thePlayer = players.find(player => player.socketId === socket.id)
         if(thePlayer) {
             watchLeave(thePlayer.owner)
@@ -2372,6 +2612,8 @@ setInterval(() => {
         }
         // bound (skill.enemyBind) - leave it alone
         if(enem._disabled) return
+        // planted where it stands (a castle's training dummy - recources/castleDummies.ts): never strolls or eats
+        if((enem as any).rooted) return
         // running away ("enemyWillFlee") - no stroll until it's clear
         if(((enem as any)._fleeUntil ?? 0) > now) return
         // mid-meal - stays put, no wander order until it's done
@@ -3766,7 +4008,8 @@ function startHunt(wolf: any, prey: Tplayers){
         let angle = Math.atan2(wolf.z - pos.z, wolf.x - pos.x)
         let x = pos.x + Math.cos(angle) * HUNT_APPEAR_DIST
         let z = pos.z + Math.sin(angle) * HUNT_APPEAR_DIST
-        for(let tries = 0; isNearCastle(x, z, 10) && tries < 12; tries++){
+        // (and clear of the crags' rock - recources/crags.ts)
+        for(let tries = 0; (isNearCastle(x, z, 10) || isInCrag(x, z, 6)) && tries < 12; tries++){
             angle += Math.PI / 6
             x = pos.x + Math.cos(angle) * HUNT_APPEAR_DIST
             z = pos.z + Math.sin(angle) * HUNT_APPEAR_DIST

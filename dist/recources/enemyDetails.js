@@ -5,6 +5,7 @@ const tools_1 = require("../tools/tools");
 const coreDetails_1 = require("./coreDetails");
 const graveyards_1 = require("./graveyards");
 const enemiesInDungeon_1 = require("./enemiesInDungeon");
+const castleDummies_1 = require("./castleDummies");
 const enemyAttacks_1 = require("./enemyAttacks");
 const genenemy_1 = require("../generate-datas/genenemy");
 let monolithBodyHeight = 2;
@@ -298,6 +299,8 @@ exports.default = [
     // procedural dungeons (placeId 12) - ghosts through the rooms, a lesser
     // demon boss on the dais; placement lives in enemiesInDungeon.ts
     ...enemiesInDungeon_1.DUNGEON_ENEMIES,
+    // the castles' training dummies (openworld, placeId 888) - three in every drill yard; they swing back
+    ...(0, castleDummies_1.castleDummies)(),
     // {...enemyInterface,
     //     _id: `${randNumString()}`,
     //     x: 3.6,

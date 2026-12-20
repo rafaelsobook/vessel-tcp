@@ -1,6 +1,7 @@
 import { randNumString } from "../tools/tools"
 import { simpleCoreLoot, mediumCoreLoot, waterslimeCoreLoot, fireslimeCoreLoot, electricslimeCoreLoot, darkslimeCoreLoot, celestineOreLoot, orangelithCoreLoot, straywolfCoreLoot, ghostCoreLoot, lesserdemonCoreLoot, icescorpionCoreLoot, vargothCoreLoot, zarethCoreLoot, morvaneCoreLoot, skallgrimCoreLoot } from "../recources/coreDetails"
 import { isNearCastle } from "../recources/castles"
+import { isInCrag } from "../recources/crags"
 import { isNearWitchTower } from "../recources/witchTowers"
 import { isInSafeSpawnZone } from "../recources/safeZones"
 import { beastMeatLoot, wolfRibLoot } from "../recources/meatLoots"
@@ -1180,7 +1181,8 @@ function generateEnemies(base: object, total: number, placeId: number, areaSize:
         // placed on purpose and left alone.
         // A safe zone (safeZones.ts - the Leadale guard post) is kept clear
         // the same way, in any place.
-        const rollAgain = () => (placeId === 888 && (isNearCastle(x, z, CASTLE_SPAWN_MARGIN) || keepOut?.(x, z))) || isInSafeSpawnZone(placeId, x, z)
+        // (nor inside one of infterrain's crags - solid rock to the client - recources/crags.ts)
+        const rollAgain = () => (placeId === 888 && (isNearCastle(x, z, CASTLE_SPAWN_MARGIN) || isInCrag(x, z, 6) || keepOut?.(x, z))) || isInSafeSpawnZone(placeId, x, z)
         for (let tries = 0; areaType !== "fixed" && rollAgain() && tries < 20; tries++) {
             const again = scatterPosition(areaType, half, minRadius, maxRadius)
             x = again.x + centerX
