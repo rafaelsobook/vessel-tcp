@@ -1982,13 +1982,22 @@ io.on("connection", (socket: Socket) => {
     safeOn(socket, "playerIsHit", data => {
         if(!asSelf(socket, data?.playerId, "playerIsHit")) return
         const victim = players.find(pl => pl.owner === data?.targetId)
-        if(victim) watchEvent(data.playerId, "pvp", `hit ${victim.name ?? "a player"} for ${Math.round(Number(data.dmgDetails?.weaponDmg || data.dmgDetails?.physicalDmg || 0))}`)
+        if(victim && !data?.clash) watchEvent(data.playerId, "pvp", `hit ${victim.name ?? "a player"} for ${Math.round(Number(data.dmgDetails?.weaponDmg || data.dmgDetails?.physicalDmg || 0))}`)
         // party members can't hurt each other (recources/pvp.ts)
         if(isPartyMates(data?.playerId, data?.targetId)) return
         // nor anyone their own companion (recources/companion.ts)
         if(companionBrainOf(data?.targetId)?.ownerId === data?.playerId) return
         // nobody in a cart is hit, and nobody in a cart hits
         if(isInvulnerable(data?.targetId) || isInvulnerable(data?.playerId)) return
+        // not a hit: two blades met (the client's charactersystem/weaponClash.js), and nobody's hurt. One of the
+        // undead's swings is settled here - its blow called off, it thrown back, and it tells everyone itself
+        // (recources/undead.ts clashWith, "undead-action" "clashed"). Between players it goes on as it came, for
+        // every client to play
+        if(data?.clash){
+            if(undead.clash(data.targetId, data.playerId)) return
+            io.emit("player-is-hit", { ...data, dmgDetails: { weaponDmg: 0, physicalDmg: 0 }, dmgToApply: 0 })
+            return
+        }
         const rawDmg = data.dmgDetails.weaponDmg ? data.dmgDetails.weaponDmg : data.dmgDetails.physicalDmg
         // a blow on one of the undead (recources/undead.ts) - it takes it from
         // there, dodges and blocks included, and broadcasts the result itself

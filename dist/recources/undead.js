@@ -152,6 +152,10 @@ const HEAL = { below: 0.45, cooldownMs: 12000, durationMs: 1300, landMs: 900, sh
 // stunDuration seconds. Either one cuts short whatever it was doing - a blow
 // on its way, a leap, a heal. Neither through a guard.
 const KNOCK = { durationMs: 320 };
+// a player's blade meeting its swing (clashWith) - the client's charactersystem/weaponClash.js keeps the same push
+// and recovery: thrown push metres back, still for recoverMs. graceMs: how late after its blow was due the news may
+// come (the client saw it before, the message took the trip); reach: how far off the player may stand
+const CLASH = { push: 2, recoverMs: 650, graceMs: 350, reach: 4.5 };
 const STUN_SECONDS = 1.5; // a stun entry with no stunDuration of its own
 // how long they stand over a player they killed before falling apart
 const TRIUMPH_MS = 3500;
@@ -310,7 +314,7 @@ function createUndeadDirector(hooks) {
             risingUntil: now + RISE_MS,
             alive: true, triumphing: false,
             // up out of the ground before it does anything
-            busyUntil: now + RISE_MS, gen: 0, invulnerableUntil: 0, blockingUntil: 0,
+            busyUntil: now + RISE_MS, gen: 0, swingLandsAt: 0, clashedSwingAt: 0, invulnerableUntil: 0, blockingUntil: 0,
             nextDecisionAt: now, nextSwingAt: now, nextDodgeAt: now, nextBlockAt: now,
             nextJumpAt: now + 2000, nextDashAt: now + 3000, nextBlinkAt: now + 4000, nextHealAt: now,
             sentYaw: NaN, sentMoving: false,
@@ -478,7 +482,44 @@ function createUndeadDirector(hooks) {
         u.busyUntil = now + SWING.busyMs;
         const animName = pickOne(u.weaponType === "spear" ? ["spearattack1", "spearattack2"] : ["swordattack1", "swordattack2"]);
         emitAction(u, "swing", { animName, weaponName: u.weaponName, weaponType: u.weaponType });
+        u.swingLandsAt = now + SWING.landMs;
         later(u, SWING.landMs, () => landBlow(u, u.dmg));
+    }
+    // A player's blade met its swing (their client's charactersystem/weaponClash.js saw the two blows due
+    // together): the blow it had coming never lands, it's thrown CLASH.push back from them and rocked a beat.
+    // Only for a swing really in flight - a little after its blow was due too, for the lag the news came over -
+    // once a swing, and from someone at arm's length. Not a giant: a man's blade doesn't throw that back.
+    function clashWith(u, attackerId, now) {
+        const attacker = hooks.getPlayer(attackerId);
+        if (!attacker?.pos || attacker.currentPlace?.placeId !== OPENWORLD.placeId)
+            return;
+        if (u.giant || u.triumphing || now < u.risingUntil)
+            return;
+        if (!u.swingLandsAt || now > u.swingLandsAt + CLASH.graceMs || u.clashedSwingAt === u.swingLandsAt)
+            return;
+        let dx = u.x - attacker.pos.x;
+        let dz = u.z - attacker.pos.z;
+        const len = Math.hypot(dx, dz);
+        if (len > CLASH.reach)
+            return;
+        if (len < 0.01) {
+            dx = Math.sin(u.yaw);
+            dz = Math.cos(u.yaw);
+        }
+        else {
+            dx /= len;
+            dz /= len;
+        }
+        u.clashedSwingAt = u.swingLandsAt;
+        // its blow (later) is dropped
+        u.gen++;
+        const from = { x: round2(u.x), z: round2(u.z) };
+        u.x = round2(u.x + dx * CLASH.push);
+        u.z = round2(u.z + dz * CLASH.push);
+        u.yaw = Math.atan2(attacker.pos.x - u.x, attacker.pos.z - u.z);
+        u.busyUntil = Math.max(u.busyUntil, now + CLASH.recoverMs);
+        stopMoving(u);
+        emitAction(u, "clashed", { from, to: { x: u.x, z: u.z }, durationMs: KNOCK.durationMs, attackerId });
     }
     // the target's own spot, `back` short of it along the line from the undead
     function shortOf(u, target, dist, back) {
@@ -792,6 +833,18 @@ function createUndeadDirector(hooks) {
                         return block(u, pos, now, roll >= readChance(BLOCK.chance, 0) ? attackerOwner : null);
                 }
             });
+        },
+        /**
+         * A player's blade met an undead's swing (playerIsHit with `clash`) - see clashWith. Returns false when
+         * `targetId` is not one of the undead, so index.ts passes a clash between players on as it came.
+         */
+        clash(targetId, attackerId) {
+            if (!isUndeadOwner(targetId))
+                return false;
+            const u = byOwner(targetId);
+            if (u)
+                clashWith(u, attackerId, Date.now());
+            return true;
         },
         /**
          * A blow on an undead. Returns false when `targetId` is not one, so
