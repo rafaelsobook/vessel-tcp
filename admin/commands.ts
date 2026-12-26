@@ -357,6 +357,45 @@ function messagePlayer(ctx: AdminContext, p: any) {
     return { player: player.name }
 }
 
+// a title on a player (the user, 2026-12-24: Majestic Half from the admin page). Online: over their socket - the
+// game adds it, saves it and plays the Title Acquired banner (client components/titleGift.js). Offline: into their
+// save on the REST server, with its banner owed for the next time they enter the world
+const TITLE_ID = /^[a-z0-9_]{3,60}$/
+async function bestowTitle(ctx: AdminContext, p: any) {
+    const owner = text(p.owner, "player", 100)
+    const titleId = text(p.titleId, "title id", 60)
+    if (!TITLE_ID.test(titleId)) return fail("a title id is lowercase letters, digits and _ (like 379_majestichalf)")
+    const dn = text(p.dn, "title name", 60)
+    const player = ctx.world.players.find(pl => pl.owner === owner)
+    if (player?.socketId) {
+        ctx.io.to(player.socketId).emit("admin-title", { titleId, dn })
+        return { player: player.name, title: dn, delivered: "now - the banner is on their screen" }
+    }
+    const res = await callRest("POST", `/admin/characters/${encodeURIComponent(owner)}/title`, { titleId, dn })
+    return { player: res?.character?.name ?? owner, title: dn, delivered: "saved - the banner plays when they next enter the world" }
+}
+
+async function heldTitles(ctx: AdminContext, p: any) {
+    const res = await callRest("GET", `/admin/characters/${encodeURIComponent(text(p.owner, "player", 100))}/titles`)
+    return { titles: res?.titles ?? [] }
+}
+
+// a title taken away - the same two ways bestowTitle gives one: an online player's own game drops and saves it (its
+// next save would write a database change back), an offline one's save is changed
+async function removeTitle(ctx: AdminContext, p: any) {
+    const owner = text(p.owner, "player", 100)
+    const titleId = text(p.titleId, "title id", 60)
+    if (!TITLE_ID.test(titleId)) return fail("that isn't a title id")
+    const dn = p.dn ? text(p.dn, "title name", 60) : titleId
+    const player = ctx.world.players.find(pl => pl.owner === owner)
+    if (player?.socketId) {
+        ctx.io.to(player.socketId).emit("admin-title-removed", { titleId, dn })
+        return { player: player.name, title: dn }
+    }
+    const res = await callRest("DELETE", `/admin/characters/${encodeURIComponent(owner)}/title/${titleId}`)
+    return { player: res?.character?.name ?? owner, title: dn }
+}
+
 function kickPlayer(ctx: AdminContext, p: any) {
     const player = onlinePlayer(ctx, p.owner)
     const reason = p.reason ? text(p.reason, "reason", 200) : ""
@@ -685,6 +724,9 @@ export const COMMANDS: Record<string, Command> = {
     "players.teleport": { audit: true, run: teleportPlayer, describe: (p, r) => `${r.player} -> ${r.to}` },
     "players.message": { audit: true, run: messagePlayer, describe: (p, r) => `to ${r.player}: ${String(p.text).slice(0, 80)}` },
     "players.kick": { audit: true, run: kickPlayer, describe: (p, r) => `${r.player}${p.reason ? ": " + p.reason : ""}` },
+    "players.title": { audit: true, run: bestowTitle, describe: (p, r) => `${r.title} on ${r.player} - ${r.delivered}` },
+    "players.titles": { audit: false, run: heldTitles },
+    "players.untitle": { audit: true, run: removeTitle, describe: (p, r) => `${r.title} taken from ${r.player}` },
     "saved.find": { audit: false, run: findSaved },
     "saved.reposition": { audit: true, run: repositionSaved, describe: (p, r) => `${r.character} -> ${r.to}` },
 

@@ -37,6 +37,7 @@ exports.raidOnDisconnect = raidOnDisconnect;
 exports.raidOnPlace = raidOnPlace;
 exports.registerRaidSocket = registerRaidSocket;
 const quests_1 = require("./quests");
+const kraken_1 = require("./kraken");
 const raidCaches_1 = require("./raidCaches");
 const genenemy_1 = require("../generate-datas/genenemy");
 exports.RAID_EVERY_MS = 10 * 60 * 1000;
@@ -72,7 +73,8 @@ const NOISE_MAX_ALIVE = 8;
 // the rotation (the client's raidData.js RAID_THEMES, same order)
 // (the scorpion nests - emberpit on - each its own scorpion master, client enemies/scorpionBoss.js)
 // (skysea, the sky crossing, joined last - a new length reshuffles every raid from then on: deploy with the client)
-exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden", "emberpit", "voidhollow", "stormnest", "stonebrood", "gildedhive", "skysea"];
+// (twinhorn, the twin beasts' lair, after it - 2026-12-23 - the same: this and the client's go out together)
+exports.RAID_THEMES = ["slimesink", "stoneheart", "crypt", "frostbrood", "wolfden", "emberpit", "voidhollow", "stormnest", "stonebrood", "gildedhive", "skysea", "twinhorn"];
 // ── the clock's arithmetic (mirrored in the client's raids/raidData.js) ───────────────────
 function mulberry(seed) {
     let a = seed >>> 0;
@@ -124,9 +126,9 @@ exports.isRaidPlace = isRaidPlace;
 const around = (generate) => (count, placeId, x, z, size) => generate(count, placeId, size, "square", x, z);
 const ROSTERS = {
     slimesink: { tier: 1, perSpot: 4, packs: [around(genenemy_1.generateSlimes), around(genenemy_1.generateFireSlimes), around(genenemy_1.generateElectricSlimes)],
-        boss: (placeId, x, z) => (0, genenemy_1.generateDarkSlimes)(1, placeId, 4, "fixed", x, z), bossHp: 6, bossDn: "The Sour One" },
+        boss: (placeId, x, z) => (0, genenemy_1.generateDarkSlimes)(1, placeId, 4, "fixed", x, z), bossHp: 6, bossDn: "The Sour One", bossAbsorbs: ["dark"] },
     stoneheart: { tier: 2, perSpot: 2, packs: [around(genenemy_1.generateMonoliths)],
-        boss: (placeId, x, z) => (0, genenemy_1.generateMonoliths)(1, placeId, 4, "fixed", x, z), bossHp: 4, bossDn: "The Old Stone" },
+        boss: (placeId, x, z) => (0, genenemy_1.generateMonoliths)(1, placeId, 4, "fixed", x, z), bossHp: 4, bossDn: "The Old Stone", bossAbsorbs: ["earth"] },
     crypt: { tier: 3, perSpot: 3, packs: [around(genenemy_1.generateGhosts)],
         boss: (placeId, x, z) => (0, genenemy_1.generateGhosts)(1, placeId, 4, "square", x, z), bossHp: 5, bossDn: "The Unquiet" },
     // the ant scorpions swarm it now, the old frost scorpions among them, and the Ice Scorpion is its master
@@ -147,6 +149,12 @@ const ROSTERS = {
         boss: (placeId, x, z) => (0, genenemy_1.generateScorpionBoss)("majesticscorpion", 1, placeId, 4, "fixed", x, z), bossHp: 1.2, bossDn: "The Gilded Sovereign" },
     // a crossing - nothing to fight (COURSES)
     skysea: { tier: 2, perSpot: 0, packs: [], boss: () => [], bossHp: 1, bossDn: "The Far Rock" },
+    // THE TWINHORN DEEP (the user, 2026-12-23): Eldrys, the elder, and Vaelron, the demonic one, together in the
+    // deepest hall, a little apart. The old stones Eldrys woke and the dark slimes that drip from Vaelron's brands
+    // hold the halls on the way down - hitting harder than they do up top (packPower: an ant scorpion's blows)
+    twinhorn: { tier: 4, perSpot: 3, packs: [around(genenemy_1.generateMonoliths), around(genenemy_1.generateDarkSlimes)], packPower: 2,
+        boss: (placeId, x, z) => [...(0, genenemy_1.generateMythicBeast)("eldrys", 1, placeId, 4, "fixed", x - 2.6, z), ...(0, genenemy_1.generateMythicBeast)("vaelron", 1, placeId, 4, "fixed", x + 2.6, z)],
+        bossHp: 1, bossDn: "Eldrys and Vaelron", keepBossNames: true },
 };
 const COURSES = {
     skysea: { goal: { x: 0, z: -680, r: 24, minY: 14 }, minMs: 90000 },
@@ -259,7 +267,7 @@ function begin(n, startsAt = (0, exports.raidStartOf)(n)) {
     const raid = {
         n, theme: raidThemeOf(n), seed: (0, exports.raidSeedOf)(n), placeId: (0, exports.raidPlaceOf)(n), startsAt, endsAt: startsAt + exports.RAID_LENGTH_MS,
         members: new Map(going.map(s => [s.socketId, { ...s, kills: 0, arrived: false }])),
-        spawned: false, total: 0, kills: 0, bossId: null, bossDown: false, over: false,
+        spawned: false, total: 0, kills: 0, bossId: null, bossDown: false, over: false, bossIds: [], bossesLeft: new Set(),
         layout: null, firstIn: null, wakeAt: null, raiders: 0, caches: [], chests: 0, noise: new Set(),
         wokeAt: null, finishers: [],
     };
@@ -297,16 +305,46 @@ function finish(raid, result) {
         live.delete(raid.n); }, 60000);
 }
 // ── A CROSSING ──────────────────────────────────────────────────────────────────────────────
-const finishersOf = (raid) => raid.finishers.map(f => ({ owner: f.owner, name: f.name, ms: f.ms, kills: 0 }));
+// (kills: the arms each cut off the kraken)
+const finishersOf = (raid) => raid.finishers.map(f => ({ owner: f.owner, name: f.name, ms: f.ms, kills: raid.kraken?.severs(f.owner) ?? 0 }));
 function openCourse(raid) {
     raid.raiders = Math.max(1, arrivedCount(raid));
     raid.spawned = true;
     raid.wokeAt = nowMs();
     say(`#${raid.n} ${raid.theme} opens for ${raid.raiders}`);
     toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: 0, bossDown: false, woke: true, course: true, raiders: raid.raiders });
+    if (raid.theme === "skysea")
+        wakeKraken(raid);
+}
+// THE KRAKEN (kraken.ts): it goes for whoever is still crossing, in this place, where the server last heard they were
+function wakeKraken(raid) {
+    const raiders = () => [...raid.members.values()].filter(m => m.arrived && !m.done).map(m => {
+        const p = hooks.players().find(pl => pl.socketId === m.socketId);
+        const pos = p?.currentPlace?.placeId === raid.placeId && p.pos && [p.pos.x, p.pos.y, p.pos.z].every(Number.isFinite) ? p.pos : null;
+        return { owner: m.owner, name: m.name, lvl: m.lvl, pos };
+    });
+    raid.kraken = (0, kraken_1.makeKrakenBrain)({ now: nowMs, send: (event, data) => toRaid(raid, event, { n: raid.n, ...data }), raiders });
+    raid.blows = new Map();
+    raid.kraken.open();
+    raid.krakenTimer = setInterval(() => {
+        if (raid.over)
+            return sleepKraken(raid);
+        try {
+            raid.kraken?.tick();
+        }
+        catch (error) {
+            say(`#${raid.n} the kraken: ${error?.message ?? error}`);
+        }
+    }, kraken_1.KRAKEN_TICK_MS);
+}
+function sleepKraken(raid) {
+    if (raid.krakenTimer)
+        clearInterval(raid.krakenTimer);
+    raid.krakenTimer = null;
 }
 // whoever got across had theirs then ("raid-goal"); the time's run out on the rest
 function finishCourse(raid, result) {
+    sleepKraken(raid);
     const members = [...raid.members.values()];
     say(`#${raid.n} ${raid.theme} over: ${result}, ${raid.finishers.length} across of ${raid.raiders || members.length}`);
     const shared = {
@@ -348,6 +386,13 @@ function reachGoal(raid, socketId, player) {
         hooks.io.to(m.socketId).emit("raid-progress", { n: raid.n, finished: place, place, by: me.name }); });
     return true;
 }
+// a pack's monster hitting `power` times as hard (a roster's packPower): its melee blows only
+function empower(enemy, power = 1) {
+    if (!(power > 0) || power === 1)
+        return;
+    if (enemy.stats && typeof enemy.stats.dmg === "number")
+        enemy.stats = { ...enemy.stats, dmg: Math.round(enemy.stats.dmg * power) };
+}
 // the monsters, where the first raider's cave says its chambers are
 function spawn(raid, spots) {
     const roster = ROSTERS[raid.theme];
@@ -371,9 +416,14 @@ function spawn(raid, spots) {
             enemy.maxHp = Math.round(enemy.maxHp * scale);
             enemy.hp = enemy.maxHp;
         }
+        if (!boss)
+            empower(enemy, roster.packPower);
         if (boss) {
             enemy.raidBoss = true;
-            enemy.dn = roster.bossDn;
+            if (!roster.keepBossNames)
+                enemy.dn = roster.bossDn;
+            if (roster.bossAbsorbs)
+                enemy.absorbs = [...roster.bossAbsorbs];
             if (!enemy.keepScale) {
                 enemy.modelScale = (enemy.modelScale ?? 1) * BOSS_SCALE;
                 if (typeof enemy.bodyWidenes === "number")
@@ -393,6 +443,8 @@ function spawn(raid, spots) {
     // the master keeps a guard about it
     roster.packs[0](Math.max(1, perSpot - 1), raid.placeId, bossSpot.x, bossSpot.z, bossSpot.r * 2).forEach(enemy => settle(enemy, bossSpot));
     raid.bossId = boss[0]?._id ?? null;
+    raid.bossIds = boss.map(enemy => enemy._id).filter(Boolean);
+    raid.bossesLeft = new Set(raid.bossIds);
     raid.total = list.length;
     raid.spawned = true;
     hooks.addEnemies(list);
@@ -403,7 +455,7 @@ function spawn(raid, spots) {
         raid.chests = chests.length;
     }
     say(`#${raid.n} ${raid.theme} wakes for ${raiders}: ${list.length} monsters over ${spots.length} chambers (hp x${hpScale.toFixed(2)}), ${raid.chests} chests`);
-    toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: raid.total, bossDown: false, woke: true, raiders, bossId: raid.bossId, caches: raid.chests });
+    toRaid(raid, "raid-progress", { n: raid.n, kills: 0, total: raid.total, bossDown: false, woke: true, raiders, bossId: raid.bossId, bossIds: raid.bossIds, caches: raid.chests });
 }
 /** index.ts applyDamageToEnemy: a monster died - if it was a raid's, the raid counts it. */
 function raidOnEnemyKilled(enemy, killerOwner) {
@@ -415,9 +467,15 @@ function raidOnEnemyKilled(enemy, killerOwner) {
     const killer = [...raid.members.values()].find(m => m.owner === killerOwner);
     if (killer)
         killer.kills++;
-    if (enemy._id === raid.bossId || enemy.raidBoss)
-        raid.bossDown = true;
-    toRaid(raid, "raid-progress", { n: raid.n, kills: raid.kills, total: raid.total, bossDown: raid.bossDown, by: killer?.name ?? null, boss: !!enemy.raidBoss });
+    // a master: the cave is won when the last of them is down (most caves have one; the twin beasts' has two)
+    const isBoss = enemy._id === raid.bossId || !!enemy.raidBoss;
+    if (isBoss) {
+        raid.bossesLeft.delete(enemy._id);
+        if (!raid.bossesLeft.size)
+            raid.bossDown = true;
+    }
+    toRaid(raid, "raid-progress", { n: raid.n, kills: raid.kills, total: raid.total, bossDown: raid.bossDown, by: killer?.name ?? null, boss: isBoss,
+        bossName: isBoss ? (enemy.dn ?? null) : null, bossFell: isBoss ? enemy._id : null, bossesLeft: raid.bossesLeft.size });
     // cleared: the master is dead - the raid is won there and then (the user, 2026-12-04), whatever is
     // still alive down there; finish clears the place, so the rest go with it
     if (raid.bossDown)
@@ -471,6 +529,7 @@ function registerRaidSocket(socket, safeOn) {
             live: mine ? { n: mine.n, theme: mine.theme, seed: mine.seed, placeId: mine.placeId, startsAt: mine.startsAt, endsAt: mine.endsAt,
                 kills: mine.kills, total: mine.total, bossDown: mine.bossDown, roster: [...mine.members.values()].map(brief),
                 arrived: arrivedCount(mine), expected: mine.members.size, wakeAt: mine.spawned ? null : mine.wakeAt, bossId: mine.bossId, raiders: mine.raiders,
+                bossIds: mine.bossIds, bossesDown: mine.bossIds.filter(id => !mine.bossesLeft.has(id)),
                 // a crossing: whether its way is open, and how many are across
                 ...(COURSES[mine.theme] ? { opened: mine.spawned, finished: mine.finishers.length } : {}) } : null,
         };
@@ -577,6 +636,7 @@ function registerRaidSocket(socket, safeOn) {
             enemy.maxHp = Math.round(enemy.maxHp * scale);
             enemy.hp = enemy.maxHp;
         }
+        empower(enemy, roster.packPower);
         if (enemy.stats)
             enemy.stats = { ...enemy.stats,
                 ...(typeof enemy.stats.dmg === "number" ? { dmg: enemy.stats.dmg * NOISE_POWER } : {}),
@@ -598,6 +658,32 @@ function registerRaidSocket(socket, safeOn) {
             return;
         reachGoal(raid, socket.id, known());
     });
+    // THE KRAKEN (kraken.ts): a raider's own client on its arms - only a raider of this raid, in it, still crossing
+    const crossing = (data) => {
+        const raid = live.get(Number(data?.n));
+        const me = raid?.members.get(socket.id);
+        return raid && !raid.over && raid.kraken && me?.arrived && !me.done ? { raid, me } : null;
+    };
+    safeOn(socket, "kraken-hit", data => {
+        const c = crossing(data);
+        if (!c)
+            return;
+        // (no hand lands more than this many blows a second)
+        const t = nowMs(), b = c.raid.blows.get(socket.id);
+        if (b && t - b.at < 1000) {
+            if (++b.n > 12)
+                return;
+        }
+        else
+            c.raid.blows.set(socket.id, { at: t, n: 1 });
+        c.raid.kraken.hit(c.me.owner, c.me.name, data);
+    });
+    safeOn(socket, "kraken-caught", data => { const c = crossing(data); if (c)
+        c.raid.kraken.caught(c.me.owner, data); });
+    safeOn(socket, "kraken-free", data => { const c = crossing(data); if (c)
+        c.raid.kraken.free(c.me.owner, data); });
+    safeOn(socket, "kraken-safe", data => { const c = crossing(data); if (c)
+        c.raid.kraken.safe(c.me.owner, data); });
     safeOn(socket, "raid-leave", () => {
         const raid = raidOfSocket(socket.id);
         if (!raid)

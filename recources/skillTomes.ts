@@ -22,6 +22,8 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["seraphicascension", "Seraphic Ascension", 2], ["voidcurse", "Void Curse", 2], ["abyssaldamnation", "Abyssal Damnation", 2],
     ["zoltraak", "Zoltraak", 2], ["glacialprison", "Glacial Prison", 2], ["gravityslam", "Gravity Slam", 2],
     ["soulwisps", "Soul Wisps", 2], ["bloodrite", "Blood Rite", 2], ["thornsnare", "Thorn Snare", 2], ["cyclone", "Cyclone", 2],
+    // a God tier until the user demoted it to High (2026-12-22): a rare printing now, and no longer one of the three a world
+    ["darkorb", "Dark Orb", 2],
     ["burstshots", "Burst Shots", 3], ["disintegration", "Disintegration", 3], ["mjolnir", "Mjolnir", 3],
     ["wellspring", "Wellspring", 3], ["purification", "Purification", 3], ["crescenthowl", "Crescent Howl", 3],
     ["shadowlegion", "Shadow Legion", 3], ["chainsofdawn", "Chains of Dawn", 3], ["stormwyrm", "Storm Wyrm", 3],
@@ -36,7 +38,7 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["drownedlance", "Drowned Lancelot", 3],
     // Dawn of Orrun (2026-12-15 - client skills/mechanics/orrundawn.js): Orrun's Seal behind you, lances of gold
     ["orrundawn", "Dawn of Orrun", 3],
-    ["astralrain", "Astral Rain", 4], ["darkorb", "Dark Orb", 4], ["multicast", "Multicast", 4],
+    ["astralrain", "Astral Rain", 4], ["multicast", "Multicast", 4],
     ["massivedisintegration", "Massive Disintegration", 4], ["meteor", "Meteor", 4], ["thunderclap", "Thunderclap", 4],
     ["singularity", "Purple Flower", 4], ["zerohour", "Zero Hour", 4],
     // the God tiers of 2026-12 (client skills/godkit.js) - 3 copies each a world, like every rank 4 (tomeSupply.ts)
@@ -55,7 +57,7 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["grapple", "Grappling Chain", 2],
     ["checkmate", "The Fallen Eight", 3], ["cometlasso", "Comet Lasso", 3], ["glasscathedral", "Glass Cathedral", 3],
     ["thousandcranes", "Thousand Cranes", 3], ["constellation", "Constellation", 3], ["lavasurf", "Lava Surf", 3],
-    ["guillotine", "Dawnroot's Hold", 3], ["puppeteer", "The Puppeteer", 3], ["whalefall", "Whale Fall", 3],
+    ["guillotine", "Dawnroot's Hold", 3], ["puppeteer", "The Puppeteer", 3], ["whalefall", "Sharkfall", 3],
     ["skyanchor", "Kharos Falling", 3],
     // the halo of swords (client skills/mechanics/bladehalo.js) - a God tier, 3 copies a world like every rank 4
     ["bladehalo", "Halo of Blades", 4],
@@ -69,6 +71,14 @@ export const TOME_SKILLS: [string, string, number][] = [
     // ...and the five Legendary ones of that day (four of them other skills under the same ids since 2026-12-07)
     ["lasttrain", "Thunder Wyvern", 3], ["sandworm", "The Sandworm", 3], ["orrery", "Seraph's Wings", 3],
     ["archimedes", "Blood Moon Lycan", 3], ["titanstep", "Demon Avatar", 3],
+    // Empty Vessel (2026-12-22 - client skills/mechanics/invisible.js): unseen by players and the low beasts
+    ["invisible", "Empty Vessel", 2],
+    // Lifemana (2026-12-25 - client skills/mechanics/lifemana.js): half your life for nearly all your mana
+    ["lifemana", "Lifemana", 2],
+    // Tether of the Still Moons (2026-12-24 - client skills/mechanics/moontether.js): a God tier chain that drags
+    ["moontether", "Tether of the Still Moons", 4],
+    // Cosmic Shark (2026-12-25 - client skills/mechanics/cosmicshark.js): it swims the place into the universe
+    ["cosmicshark", "Cosmic Shark", 4],
 ]
 // a printing's rarity rides on the skill's rank (rare: 2, epic: 3, legendary: 4); a rank-4 one can turn up mythic
 export const TOME_RANK: Record<TtomeRarity, number> = { rare: 2, epic: 3, legendary: 4, mythic: 4 }

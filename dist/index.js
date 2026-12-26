@@ -76,6 +76,7 @@ const castles_1 = require("./recources/castles");
 const crags_1 = require("./recources/crags");
 const witchTowers_1 = require("./recources/witchTowers");
 const safeZones_1 = require("./recources/safeZones");
+const joiner_1 = require("./recources/joiner");
 const pvp_1 = require("./recources/pvp");
 const raids_1 = require("./recources/raids");
 const northCycle_1 = require("./recources/northCycle");
@@ -176,11 +177,14 @@ const enemyBindTokens = new Map();
 // A bind on an enemy - a skill's seal, a weapon's stun (the "enemyBind" handler
 // below), a companion's hammer slam (recources/companion.ts). This server holds
 // the timer: _disabled on now, off when it runs out, never on a client's word.
-function bindEnemyFor(targetId, shape, bindDuration, currentPlaceId) {
+// element: the spell's, if a spell holds it - one it drinks (drinksElement) has nothing left to hold it with.
+function bindEnemyFor(targetId, shape, bindDuration, currentPlaceId, element) {
     const enemyTarg = tcpEnemies.find(ene => ene._id === targetId);
     if (!enemyTarg)
         return log("not found enemy to bind ", targetId);
     if (!(bindDuration > 0))
+        return;
+    if (drinksElement(enemyTarg, element))
         return;
     enemyTarg._disabled = true;
     io.emit("enemy-bound", { targetId, shape, bindDuration, currentPlaceId });
@@ -339,6 +343,15 @@ function respawnLater(dead) {
         io.emit("enemy-respawned", tcpEnemies);
     }, details.respawnTime);
 }
+// WHAT A MONSTER DRINKS (genenemy.ts `absorbs` - Vaelron fire and lightning, Eldrys light and earth, the other raid
+// masters their own element): does this one take a spell of this element as life instead of being hurt by it?
+function drinksElement(enemy, element) {
+    return typeof element === "string" && Array.isArray(enemy?.absorbs) && enemy.absorbs.includes(element);
+}
+// a spell's element the way a hit carries it (dmgDetails.elements) - nothing for a plain one
+function elementsOf(element) {
+    return typeof element === "string" && element !== "normal" && element !== "none" ? [{ elementType: element }] : undefined;
+}
 // the ONE place enemy hp actually gets mutated - originally inline inside
 // the "enemyIsHit" socket handler below, pulled out so recources/npcBrain.ts's
 // own bot combat (BOT PLAYERS block further down) can deal REAL damage
@@ -397,6 +410,17 @@ function applyDamageToEnemy(data) {
     // itemDictionary.js weaponElements - the Majestic Sword's phoenix fire):
     // that cuts what plain steel can't
     const isElemental = Array.isArray(elements) && elements.length > 0;
+    // magic it drinks (drinksElement above) does it no harm: the whole of the damage it would have done comes back
+    // to it as life, up to its full. Magic alone - a swing is physical even with fire in the blade, and still cuts.
+    // Every client shows it (createEnemy.js's enemyIsHit reads isAbsorbed: a green number, the spell drawn into it)
+    const isAbsorbed = !isPhysicalDmg && !isPurify && isElemental && elements.some((el) => drinksElement(enemyTarg, el?.elementType));
+    if (isAbsorbed) {
+        const drunk = Math.max(0, Number(weaponDmg ? weaponDmg : physicalDmg) || 0);
+        const healed = Math.min(drunk, Math.max(0, enemyTarg.maxHp - enemyTarg.hp));
+        enemyTarg.hp += healed;
+        io.emit("enemy-is-hit", { ...data, dmgToApply: 0, isImmune: false, isAbsorbed: true, healed, hp: enemyTarg.hp, maxHp: enemyTarg.maxHp });
+        return false;
+    }
     const isImmune = !!isPhysicalDmg && !!enemyTarg.physicalImmune && !isElemental;
     // the Purification skill (client skillEffects.js's spawnPurificationCircle)
     // sends isPurify with no damage of its own - a purifiable enemy (ghosts,
@@ -728,7 +752,7 @@ function companionWorld(me, ownerId) {
         hitEnemy: (enemyId, dmg, hit) => {
             const lethal = applyDamageToEnemy({
                 targetId: enemyId,
-                dmgDetails: { physicalDmg: dmg, weaponDmg: 0, magicDmg: 0, accuracy: 1, isPhysicalDmg: hit.isPhysical, isCritical: hit.isCritical, weaponType: hit.weaponType },
+                dmgDetails: { physicalDmg: dmg, weaponDmg: 0, magicDmg: 0, accuracy: 1, isPhysicalDmg: hit.isPhysical, isCritical: hit.isCritical, weaponType: hit.weaponType, elements: elementsOf(hit.element) },
                 playerId: me.owner,
                 currentPlaceId: placeId(),
                 isPhysical: hit.isPhysical,
@@ -1063,6 +1087,12 @@ io.on("connection", (socket) => {
         // never reach `players`, which every client is sent
         const authToken = data.authToken;
         delete data.authToken;
+        // and the rest of it, which every client is sent, fit to be sent (recources/joiner.ts)
+        const mended = (0, joiner_1.mendJoiner)(data);
+        if (!mended)
+            return console.warn(`[join] ${data.owner} named no place - not let in`);
+        if (mended.length)
+            console.warn(`[join] ${data.owner} came without a usable ${mended.join(", ")}`);
         // one account per connection: a connection that joined as one account can't
         // later join as another (it would move, hit and earn as them)
         const joinedAs = socket.data.owner;
@@ -1875,8 +1905,11 @@ io.on("connection", (socket) => {
     // flips it back off, via the timer below, rather than trusting any
     // client to report "time's up" (a client could lag, disconnect, or lie).
     safeOn(socket, "enemyBind", data => {
-        const { targetId, shape, bindDuration, currentPlaceId } = data;
-        bindEnemyFor(targetId, shape, bindDuration, currentPlaceId);
+        const { targetId, shape, bindDuration, currentPlaceId, element } = data;
+        // one of the fog's undead (recources/undead.ts): it stands stunned that long, and says so itself
+        if (undead.hold(targetId, Number(bindDuration)))
+            return;
+        bindEnemyFor(targetId, shape, bindDuration, currentPlaceId, element);
     });
     // dark magic's curse (see client's skillsData.js header comment,
     // skillEffects.js's hit handler - every dark-element skill's hit curses
@@ -1893,6 +1926,9 @@ io.on("connection", (socket) => {
             return log("not found enemy to curse ", targetId);
         if (enemyTarg._cursed)
             return; // already cursed, nothing new to broadcast
+        // a curse is dark magic - one that drinks the dark isn't doomed by it (drinksElement)
+        if (drinksElement(enemyTarg, "dark"))
+            return;
         enemyTarg._cursed = true;
         io.emit("enemy-cursed", { targetId, currentPlaceId });
     });
@@ -3222,6 +3258,8 @@ function spawnBot(overrides) {
     // bot casts the same elemental flavor its whole life, not a different
     // random spell every attack
     const castSkillTemplate = pickOne(BOT_CAST_SKILLS);
+    // ...but not at something that would drink it (genenemy.ts absorbs): the plain bolt then, BOT_CAST_SKILLS' first
+    const spellAt = (targetId) => drinksElement(tcpEnemies.find(e => e._id === targetId), castSkillTemplate.element) ? BOT_CAST_SKILLS[0] : castSkillTemplate;
     // any of the four vessels a player can be, evenly - the Doll's rig
     // (body + its hairstyles + one fixed always-on outfit) and the
     // Skeleton's bones and the Treebody's bark need no style picks: see BOT_DOLL_HAIR's own comment
@@ -3409,6 +3447,7 @@ function spawnBot(overrides) {
             }
         }
         else {
+            const spell = spellAt(targetId);
             io.emit("skillactivated", {
                 ownerId: owner,
                 // MUST be unique per bot, not the shared literal
@@ -3429,7 +3468,7 @@ function spawnBot(overrides) {
                 // Nothing else keys off the literal name (every cast
                 // dispatch/visual reads skill.effects/projectileVisual,
                 // not skill.name), so suffixing it is fully safe.
-                skill: { ...castSkillTemplate, name: `${castSkillTemplate.name}_${owner}` },
+                skill: { ...spell, name: `${spell.name}_${owner}` },
                 currentPlaceId: botPlayer.currentPlace.placeId,
                 casterStats: BOT_CASTER_STATS,
                 // see the melee branch's own identical field above - same
@@ -3463,7 +3502,7 @@ function spawnBot(overrides) {
             // instead of several seconds before any client even shows
             // an explosion. Per-skill now (2-3s depending which one this
             // bot got assigned), not a single hardcoded value.
-            setTimeout(landHit, castSkillTemplate.castDuration * 1000);
+            setTimeout(landHit, spell.castDuration * 1000);
         }
     };
     const brain = new npcBrain_1.Brain(attitude, { x: spawnX, z: spawnZ }, (pos, dirYaw, mode, moving) => {
@@ -3590,7 +3629,7 @@ function spawnBot(overrides) {
                     // bot's is a spell - same attitude.weapon > 0.5 split
                     // npcBrain.ts's own isMeleeStyle() uses to pick between
                     // MELEE_DMG and CAST_DMG in the first place
-                    dmgDetails: { ...dmgDetails, isPhysicalDmg: attitude.weapon > 0.5 },
+                    dmgDetails: { ...dmgDetails, isPhysicalDmg: attitude.weapon > 0.5, elements: attitude.weapon > 0.5 ? undefined : elementsOf(spellAt(targetId).element) },
                     playerId: owner,
                     currentPlaceId: botPlayer.currentPlace.placeId,
                     isPhysical: attitude.weapon > 0.5,

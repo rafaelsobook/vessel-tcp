@@ -751,6 +751,12 @@ const antScorpionBase = {
     },
 }
 
+// WHAT A MONSTER DRINKS - `absorbs` (the user, 2026-12-25: Vaelron "can absorb fire magic and electrical magic and
+// turn it into his life (whatever the total skill damage of that skill)"). A spell of one of these elements doesn't
+// hurt it: index.ts's applyDamageToEnemy gives it the whole of that damage as life instead. Magic only - a blade that
+// carries fire still cuts it. It's on the KIND, so it goes wherever the monster does - its raid, the village, the open
+// world. The masters below and the standing wolves drink their own element; never their weakness.
+//
 // the six bosses - each its own sting (what a hit of it does to you, on the client) and its own two attacks
 // (scorpionBoss.js). Their damage over time rides here, where every client's deductHp reads it; the rest
 // (the freeze, the shock, the stagger, the gilding, the curse) is played by the client.
@@ -762,6 +768,7 @@ export const SCORPION_BOSSES = {
         dn: "Ice Scorpion",
         elementType: "water",
         weakness: "fire",
+        absorbs: ['water'],
         aptitude: ['water'],
         titles: ['ice scorpion'],
         loots: [mediumCoreLoot, icescorpionCoreLoot, celestineOreLoot],
@@ -773,6 +780,7 @@ export const SCORPION_BOSSES = {
         dn: "Magma Scorpion",
         elementType: "fire",
         weakness: "water",
+        absorbs: ['fire'],
         aptitude: ['fire'],
         titles: ['magma scorpion'],
         stats: { ...scorpionBase.stats, dmg: 66 },
@@ -790,6 +798,7 @@ export const SCORPION_BOSSES = {
         dn: "Dark Scorpion",
         elementType: "dark",
         weakness: "light",
+        absorbs: ['dark'],
         aptitude: ['dark'],
         titles: ['dark scorpion'],
         stats: { ...scorpionBase.stats, spd: 7.4 },
@@ -806,6 +815,7 @@ export const SCORPION_BOSSES = {
         dn: "Yellowtip Scorpion",
         elementType: "lightning",
         weakness: "earth",
+        absorbs: ['lightning'],
         aptitude: ['lightning'],
         titles: ['yellowtip scorpion'],
         stats: { ...scorpionBase.stats, spd: 7.8, atkSpd: 3 },
@@ -818,6 +828,7 @@ export const SCORPION_BOSSES = {
         dn: "Rock Scorpion",
         elementType: "earth",
         weakness: "water",
+        absorbs: ['earth'],
         aptitude: ['earth'],
         titles: ['rock scorpion'],
         stats: { ...scorpionBase.stats, dmg: 72, spd: 6.2, atkSpd: 2.2 },
@@ -833,6 +844,7 @@ export const SCORPION_BOSSES = {
         dn: "Majestic Scorpion",
         elementType: "light",
         weakness: "dark",
+        absorbs: ['light'],
         aptitude: ['light'],
         titles: ['majestic scorpion'],
         stats: { ...scorpionBase.stats, dmg: 64, magDmg: 3 },
@@ -1027,6 +1039,7 @@ const zareth = {
     dn: "Zareth",
     elementType: "fire",
     weakness: "water",
+    absorbs: ['fire'],
     aptitude: ['fire'],
     // no pounce - the one wolf that never had it; his claws burn instead
     skills: [] as string[],
@@ -1050,6 +1063,7 @@ const morvane = {
     dn: "Morvane",
     elementType: "dark",
     weakness: "light",
+    absorbs: ['dark'],
     aptitude: ['dark'],
     stats: { ...standingWolfBase.stats, dmg: 48, magDmg: 3, spd: 9.8 },
     lvl: 25,
@@ -1071,6 +1085,7 @@ const skallgrim = {
     dn: "Skallgrim",
     elementType: "water",
     weakness: "fire",
+    absorbs: ['water'],
     aptitude: ['water'],
     stats: { ...standingWolfBase.stats, dmg: 60, magDmg: 3, atkSpd: 2.6 },
     lvl: 28,
@@ -1303,4 +1318,116 @@ export function generateAntScorpions(total = 4, placeId = 1, areaSize = 10, area
 
 export function generateScorpionBoss(name: TscorpionBoss, total = 1, placeId = 1, areaSize = 10, areaType = "fixed", centerX = 0, centerZ = 0, minRadius = 0, maxRadius = 0) {
     return generateEnemies(SCORPION_BOSSES[name], total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius)
+}
+
+// THE TWIN BEASTS (the user, 2026-12-23: "they should be in a raid, Eldrys's power is more ancient, and Vaelron
+// is more demonic") - modelStyle "mythicalbeast" (models/monsters/mythicalbeast.glb: one rig, two bodies -
+// body_eldrys/eyes_eldrys and body_vaelron/eyes_vaelron - the kind is det.name, which keeps its own body and
+// drops the other; idle, walk, running1, attack1, eating, death). The masters of the Twinhorn Deep (raids.ts),
+// fought together: whoever is left when the other falls goes mad with it (the client's enemies/mythicBeasts.js
+// plays their attacks through "enemyWillCastSkill", and what their horns and fire do besides).
+//
+// The rig stands 2.9 m to its horn tips as exported, about 2.5 m long; at MYTHIC_BEAST_SCALE a master is ~4.6 m
+// to the horns and ~4 m nose to tail - kept (keepScale: raids.ts's BOSS_SCALE adds nothing). Its glTF front is
+// -z, which createEnemy.js's root turn makes +z: no modelYaw. Light and dark: each is the other's weakness, so a
+// party wants both.
+const MYTHIC_BEAST_SCALE = 1.6
+const mythicBeastBase = {
+    maxDistance: 2.4,
+    name: "mythicbeast",
+    dn: "Mythic Beast",
+    modelStyle: "mythicalbeast",
+    modelScale: MYTHIC_BEAST_SCALE,
+    keepScale: true,
+    // a master fights to its end: no last stand ("enemyWillFlee", client enemies/morale.js)
+    neverFlees: true,
+    elementType: "light",
+    stats: {
+        dmg: 64,
+        magDmg: 3,
+        spd: 7.4,
+        atkSpd: 2.6,
+        accuracy: 1.5,
+        critical: 1.6,
+    },
+    lvl: 34,
+    hp: 13000,
+    maxHp: 13000,
+    expToGain: 3600,
+    // the box players' blows land on: its chest and flanks (the horns rise over it); the hp bar over its back
+    bodyHeight: 3.4,
+    bodyWidenes: 2.4,
+    detectRange: 26,
+    effects: [] as any[],
+    effectsWhenHit: [] as any[],
+    titles: ['mythic beast'],
+    aptitude: [] as string[],
+    skills: [] as string[],
+    canDodge: false,
+    blessings: [],
+    status: [],
+    regens: { sp: 1, hp: 1, mana: 1 },
+    monsSoul: 4,
+    race: "monster",
+    characterType: "enemy",
+    actionType: "chasing",
+    _isMoving: false,
+    _targetId: false as string | false,
+    _dirTarg: { x: 0, y: 0, z: 0 },
+    _attacking: false,
+    _canAttack: true,
+    _disabled: false, // skill.enemyBind - see index.ts's enemyBind handler
+    _cursed: false, // dark magic's curse - see index.ts's enemyCurse handler
+    weaponBlocking: false,
+    magicBlocking: false,
+    IsInVulnerable: false,
+    loots: [mediumCoreLoot, beastMeatLoot],
+    respawnDetails: {
+        willRespawn: false,
+        respawnTime: 5 * 60 * 1000,
+    },
+}
+export const MYTHIC_BEASTS = {
+    // the elder: cream fur, its marks old gold light. Slow, and every blow lands like the mountain did - its horns
+    // knock you down (client). Gallops its herd's ghosts at you, and wakes the oldest seal under the floor
+    eldrys: {
+        ...mythicBeastBase,
+        name: "eldrys",
+        dn: "Eldrys",
+        elementType: "light",
+        weakness: "dark",
+        // light and earth are what it was made of: it takes both back (absorbs, above SCORPION_BOSSES)
+        absorbs: ['light', 'earth'],
+        aptitude: ['light'],
+        titles: ['eldrys', 'the elder horn'],
+        stats: { ...mythicBeastBase.stats, dmg: 72, spd: 6.8, atkSpd: 2.2 },
+        hp: 14500,
+        maxHp: 14500,
+        loots: [mediumCoreLoot, celestineOreLoot, beastMeatLoot],
+    },
+    // the other one: dark hide veined with red fire, the brands on it burning. Quicker, and its blows set you
+    // alight; it looks at you with hellfire, and brands the floor under everyone
+    vaelron: {
+        ...mythicBeastBase,
+        name: "vaelron",
+        dn: "Vaelron",
+        elementType: "dark",
+        weakness: "light",
+        // fire and lightning feed the one burning in it (absorbs, above SCORPION_BOSSES)
+        absorbs: ['fire', 'lightning'],
+        aptitude: ['dark'],
+        titles: ['vaelron', 'the brand of the deep'],
+        stats: { ...mythicBeastBase.stats, dmg: 58, spd: 8.2, atkSpd: 3 },
+        hp: 12000,
+        maxHp: 12000,
+        effects: [
+            // characterstate.js's startBurnDamage - dmgPm off your hp each tick for duration ms
+            { effectType: 'burn', chance: 40, permanent: false, dn: 'Hellbrand', dmgPm: 28, duration: 5000, soundPlayPerDmg: 'dmgpm' },
+        ] as any[],
+        loots: [mediumCoreLoot, darkslimeCoreLoot, beastMeatLoot],
+    },
+}
+export type TmythicBeast = keyof typeof MYTHIC_BEASTS
+export function generateMythicBeast(name: TmythicBeast, total = 1, placeId = 1, areaSize = 10, areaType = "fixed", centerX = 0, centerZ = 0, minRadius = 0, maxRadius = 0) {
+    return generateEnemies(MYTHIC_BEASTS[name], total, placeId, areaSize, areaType, centerX, centerZ, minRadius, maxRadius)
 }

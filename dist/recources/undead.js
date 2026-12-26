@@ -157,6 +157,7 @@ const KNOCK = { durationMs: 320 };
 // come (the client saw it before, the message took the trip); reach: how far off the player may stand
 const CLASH = { push: 2, recoverMs: 650, graceMs: 350, reach: 4.5 };
 const STUN_SECONDS = 1.5; // a stun entry with no stunDuration of its own
+const HOLD_MAX_SECONDS = 12; // a player's skill holding one (hold): no longer than the longest bind there is
 // how long they stand over a player they killed before falling apart
 const TRIUMPH_MS = 3500;
 // a failed roll for a special move waits this long before the next try
@@ -838,6 +839,20 @@ function createUndeadDirector(hooks) {
          * A player's blade met an undead's swing (playerIsHit with `clash`) - see clashWith. Returns false when
          * `targetId` is not one of the undead, so index.ts passes a clash between players on as it came.
          */
+        /**
+         * A player's skill holds an undead (index.ts "enemyBind" - the client's kit.js bind, a light seal, an
+         * awakening's stun): it stands stunned that long, as a daze leaves it, and tells everyone ("stunned"). Returns
+         * false when `targetId` is not one of them, so index.ts binds a wild enemy as before
+         */
+        hold(targetId, seconds) {
+            if (!isUndeadOwner(targetId))
+                return false;
+            const u = byOwner(targetId);
+            const s = Math.min(Number(seconds) || 0, HOLD_MAX_SECONDS);
+            if (u?.alive && !u.triumphing && s > 0)
+                stun(u, s, Date.now());
+            return true;
+        },
         clash(targetId, attackerId) {
             if (!isUndeadOwner(targetId))
                 return false;

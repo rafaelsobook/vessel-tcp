@@ -5,6 +5,18 @@ import { DUNGEON_ENEMIES } from "./enemiesInDungeon"
 import { castleDummies } from "./castleDummies"
 import { SLIME_BASH_ATTACK } from "./enemyAttacks"
 import { generateSlimes, generateFireSlimes, generateElectricSlimes, generateMonoliths, generateLesserDemons, generateDarkSlimes, generateWildDeer, generateGhosts, generateStrayWolves, generateStandingWolf, scaledHp, scaledExp } from "../generate-datas/genenemy"
+import { generateMythicBeast } from "../generate-datas/genenemy"
+
+// the twin beasts' field in the village (placeId 1) - see the list below
+const VILLAGE_BEASTS_AT = { x: -44, z: -68 }
+const VILLAGE_BEAST_RESPAWN_MS = 3 * 60 * 1000
+function villageBeasts(){
+    const { x, z } = VILLAGE_BEASTS_AT
+    return [
+        ...generateMythicBeast("eldrys", 1, 1, 4, "fixed", x - 3, z),
+        ...generateMythicBeast("vaelron", 1, 1, 4, "fixed", x + 3, z),
+    ].map(beast => ({ ...beast, respawnDetails: { willRespawn: true, respawnTime: VILLAGE_BEAST_RESPAWN_MS } }))
+}
 
 let monolithBodyHeight = 2
 
@@ -309,6 +321,12 @@ export default [
     ...DUNGEON_ENEMIES,
     // the castles' training dummies (openworld, placeId 888) - three in every drill yard; they swing back
     ...castleDummies(),
+    // ELDRYS AND VAELRON in the village (placeId 1; the user, 2026-12-23: "put the two mythical beast in the
+    // Village I want to fight them"), side by side in the open field south-west of the spawn, ~72 m out:
+    // generateArea's houses and trees (seed 12365) stand 26+ m off, the village's people near the spawn. The
+    // client loads their glb here (containers.js MYTHIC_BEAST_PLACES). Unlike the Twinhorn Deep's pair they come
+    // back, each 3 min after it falls (index.ts respawnLater)
+    ...villageBeasts(),
     // {...enemyInterface,
     //     _id: `${randNumString()}`,
     //     x: 3.6,

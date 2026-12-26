@@ -406,7 +406,8 @@ const BODY_PAD = 0.45
 
 type Vec = { x: number, z: number }
 type Obstacle = { x: number, z: number, radius: number }
-export type CompanionHit = { isCritical: boolean, isPhysical: boolean, effectsWhenHit?: any[], weaponType: string }
+// element: a bolt's own ("fire") - a monster that drinks it is healed by it (genenemy.ts absorbs)
+export type CompanionHit = { isCritical: boolean, isPhysical: boolean, effectsWhenHit?: any[], weaponType: string, element?: string }
 type Target = { kind: "enemy" | "undead", id: string, x: number, z: number, radius: number, hp: number, maxHp: number, raw: any }
 
 /** What a companion needs of the world, handed in by index.ts. */
@@ -1340,11 +1341,17 @@ export class CompanionBrain {
 
     private cast(t: Target, now: number){
         if(!this.hotbar.length) return
+        // it knows better than to feed one that drinks an element (genenemy.ts absorbs - Vaelron fire and lightning,
+        // Eldrys light and earth): what's left of its own bolts, or any other it can call up
+        const feeds = (spell: any) => Array.isArray(t.raw?.absorbs) && t.raw.absorbs.includes(spell.element)
+        let bolts = this.hotbar.filter(spell => !feeds(spell))
+        if(!bolts.length) bolts = (this.world.castSkills ?? []).filter(spell => !feeds(spell))
+        if(!bolts.length) return
         const hurried = this.ownerPressed(now)
         // the heavy bolt on a fresh monster, the quick ones to finish
         const picked = !hurried && t.hp / Math.max(1, t.maxHp) > 0.5
-            ? this.hotbar.reduce((a, b) => (b.castDuration ?? 2) > (a.castDuration ?? 2) ? b : a)
-            : this.hotbar[this.nextSpell++ % this.hotbar.length]
+            ? bolts.reduce((a, b) => (b.castDuration ?? 2) > (a.castDuration ?? 2) ? b : a)
+            : bolts[this.nextSpell++ % bolts.length]
         const fullMs = (picked.castDuration ?? 2) * 1000
         const castMs = hurried ? Math.max(HURRIED.minMs, fullMs * HURRIED.castShare) : fullMs
         // every screen times its circle and its bolt by the castDuration it's sent
@@ -1380,7 +1387,7 @@ export class CompanionBrain {
             const plus = spell.effects?.[0]?.plusDmg ?? 80
             const isCritical = Math.random() < this.style.crit
             const dmg = Math.round((40 + lvl * 4.2) * (plus / 80) * rand(0.9, 1.1) * (isCritical ? 1.5 : 1) * (hurried ? HURRIED.dmgShare : 1))
-            this.deal(live, dmg, { isCritical, isPhysical: false, weaponType: "staff" })
+            this.deal(live, dmg, { isCritical, isPhysical: false, weaponType: "staff", element: spell.element })
         })
     }
 

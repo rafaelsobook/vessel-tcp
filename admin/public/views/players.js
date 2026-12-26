@@ -1,4 +1,5 @@
 import { el, clear, field, select, button, chip, emptyRow, openModal, confirmDialog, toast, setOptions, fmtPos } from "../ui.js"
+import { TITLES } from "../titles.js"
 
 // Who's online, with the tools for helping them: lift or move a player who's
 // stuck, tell them something, send them away - and, for a character that isn't
@@ -72,6 +73,7 @@ export function create(app) {
                     button("Lift", null, { small: true, title: "Raise 4 units straight up - for someone stuck in a wall or the ground" }),
                     button("Move...", null, { small: true }),
                     button("Message", null, { small: true }),
+                    button("Title...", null, { small: true, title: "Bestow or remove their titles" }),
                     button("Kick", null, { small: true, kind: "danger" }))
             actions.querySelectorAll("button").forEach(btn => { btn.dataset.owner = player.owner; btn.dataset.act = btn.textContent.replace("...", "").toLowerCase() })
             body.append(el("tr", {},
@@ -146,6 +148,7 @@ export function create(app) {
         if (btn.dataset.act === "move") openMove(player)
         if (btn.dataset.act === "message") openMessage(player)
         if (btn.dataset.act === "kick") openKick(player)
+        if (btn.dataset.act === "title") openTitle(player)
     }
 
     // ── dialogs ──────────────────────────────────────────────────────────────
@@ -210,6 +213,58 @@ export function create(app) {
         })
     }
 
+    // a title on them (admin/commands.ts players.title): online, the Title Acquired banner plays on their screen at
+    // once; offline, it waits in their save and plays when they next enter the world. The ids are the game's
+    // (../titles.js, made from the client's list) - "Other" takes any id and the name to show
+    function openTitle(player) {
+        const pick = select([...TITLES.map(t => ({ value: t.titleId, label: t.dn, group: t.group })), { value: "", label: "Other..." }], { value: "379_majestichalf" })
+        const id = el("input", { type: "text", maxlength: 60, placeholder: "title id, like 379_majestichalf" })
+        const name = el("input", { type: "text", maxlength: 60, placeholder: "the name they'll see" })
+        const other = el("div", { class: "row", hidden: true }, field("Title id", id), field("Name", name))
+        pick.addEventListener("change", () => { other.hidden = pick.value !== "" })
+        // what they hold already, each with its Remove
+        const held = el("div", { class: "stack", style: "max-height:220px;overflow:auto" }, el("div", { class: "hint", text: "Loading..." }))
+        async function loadHeld() {
+            const result = await app.run("players.titles", { owner: player.owner })
+            clear(held)
+            if (!result) return held.append(el("div", { class: "hint", text: "Couldn't load them" }))
+            if (!result.titles.length) return held.append(el("div", { class: "hint", text: "None" }))
+            result.titles.forEach(t => {
+                // asked twice on the button itself: a second dialog would close this one
+                let sure = false
+                const b = button("Remove", async () => {
+                    if (!sure) { sure = true; b.textContent = "Really remove?"; setTimeout(() => { if (b.isConnected && !b.disabled) { sure = false; b.textContent = "Remove" } }, 4000); return }
+                    b.disabled = true
+                    if (await app.run("players.untitle", { owner: player.owner, titleId: t.titleId, dn: t.dn }, r => `${r.title} removed from ${r.player}`)) row.remove()
+                    else { b.disabled = false; sure = false; b.textContent = "Remove" }
+                }, { small: true, kind: "danger" })
+                const row = el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, el("span", { text: t.dn }), b)
+                held.append(row)
+            })
+        }
+        loadHeld()
+        openModal({
+            title: `${player.name}'s titles`,
+            body: el("div", { class: "stack" }, el("strong", { text: "Holds" }), held,
+                el("div", { class: "hint", text: "As last saved. A removed title doesn't come back by itself, even if they still meet its condition - bestow it again to undo." }),
+                el("strong", { text: "Bestow another" }), field("Title", pick, { cls: "wide" }), other,
+                el("div", { class: "hint", text: player.online === false
+                    ? "They're offline: it's saved to their character, and the Title Acquired banner plays the next time they enter the world."
+                    : "The Title Acquired banner plays on their screen right away. If they've gone offline, it waits for their next login instead." })),
+            actions: [
+                { label: "Cancel", onclick: close => close() },
+                {
+                    label: "Bestow", kind: "primary", onclick: async close => {
+                        const preset = TITLES.find(t => t.titleId === pick.value)
+                        const payload = { owner: player.owner, titleId: preset?.titleId ?? id.value.trim(), dn: preset?.dn ?? name.value.trim() }
+                        if (!payload.titleId || !payload.dn) return toast("Give the title's id and name", "fail")
+                        if (await app.run("players.title", payload, r => `${r.title} bestowed on ${r.player} - ${r.delivered}`)) close()
+                    },
+                },
+            ],
+        })
+    }
+
     async function openKick(player) {
         const reason = el("input", { type: "text", maxlength: 200, placeholder: "Reason (they'll see it)" })
         openModal({
@@ -241,7 +296,8 @@ export function create(app) {
                 el("td", { text: character.lvl ?? "-" }),
                 el("td", { text: place.placeId != null ? app.placeName(place.placeId) : "?" }),
                 el("td", { class: "mono", text: fmtPos(character) }),
-                el("td", { class: "actions" }, el("button", { class: "btn small", type: "button", dataset: { owner: character.owner }, disabled: character.online, title: character.online ? "They're online - use Move on the Online list instead" : "" }, "Move..."))))
+                el("td", { class: "actions" }, el("button", { class: "btn small", type: "button", dataset: { owner: character.owner }, disabled: character.online, title: character.online ? "They're online - use Move on the Online list instead" : "" }, "Move..."),
+                    el("button", { class: "btn small", type: "button", dataset: { owner: character.owner, title: "1" } }, "Title..."))))
         })
     }
 
@@ -249,6 +305,7 @@ export function create(app) {
         const btn = event.target.closest("button[data-owner]")
         if (!btn) return
         const character = found.find(c => c.owner === btn.dataset.owner)
+        if (character && btn.dataset.title) return openTitle({ owner: character.owner, name: character.name, online: !!character.online })
         if (character) openReposition(character)
     }
 
