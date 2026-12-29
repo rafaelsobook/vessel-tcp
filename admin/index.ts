@@ -42,7 +42,8 @@ export function setupAdmin({ app, io, world }: { app: Express, io: Server, world
             res.setHeader("X-Content-Type-Options", "nosniff")
             res.setHeader("Referrer-Policy", "no-referrer")
             // nothing inline but styles: a stray <script> in a player's name can't run here
-            res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'")
+            // (pictures may come from anywhere over https: the Updates tab shows an update's own)
+            res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'")
             next()
         })
         app.use("/admin", express.static(dir, { index: "index.html" }))

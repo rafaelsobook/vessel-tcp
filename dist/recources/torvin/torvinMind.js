@@ -208,7 +208,7 @@ function seenNote(player) {
 }
 function vesselLabel(player) {
     const v = player.vessel ?? (player.gender === "female" ? "doll" : "puppet");
-    return { puppet: "Puppet", doll: "Sexy Doll", skeleton: "Skeleton", treebody: "Treebody" }[v] ?? "vessel";
+    return { puppet: "Puppet", doll: "Doll", skeleton: "Skeleton", treebody: "Treebody" }[v] ?? "vessel";
 }
 function cleanInput(raw) {
     if (typeof raw !== "string")

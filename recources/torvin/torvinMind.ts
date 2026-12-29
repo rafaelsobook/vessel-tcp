@@ -213,7 +213,7 @@ function seenNote(player: TorvinPlayer){
 }
 function vesselLabel(player: TorvinPlayer){
     const v = player.vessel ?? (player.gender === "female" ? "doll" : "puppet")
-    return ({ puppet: "Puppet", doll: "Sexy Doll", skeleton: "Skeleton", treebody: "Treebody" } as Record<string, string>)[v] ?? "vessel"
+    return ({ puppet: "Puppet", doll: "Doll", skeleton: "Skeleton", treebody: "Treebody" } as Record<string, string>)[v] ?? "vessel"
 }
 
 function cleanInput(raw: unknown){

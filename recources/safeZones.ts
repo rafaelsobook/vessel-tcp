@@ -14,6 +14,7 @@
 //     client's guard-post box) can't be made an enemy's target, and stepping
 //     into it releases every enemy already after them ("enter-safe-zone")
 import { OPENWORLD_CASTLES, CASTLE_RADIUS } from "./castles"
+import { insideWard } from "./shelterWard"
 
 // a box (half either side of the centre), or a castle (its exact walls are the client's; here only its centre)
 export type TsafeZone = { name: string, placeId: number, x: number, z: number, half?: number, castle?: boolean, spawnR: number }
@@ -30,9 +31,12 @@ export const SAFE_ZONES: TsafeZone[] = [
     ...OPENWORLD_CASTLES.map(c => ({ name: c.name, placeId: 888, x: c.x, z: c.z, castle: true, spawnR: CASTLE_RADIUS })),
 ]
 
-/** A spot no enemy should spawn on - within spawnR (+ margin) of a zone's centre. */
+// nor this near the Crossroads Shelter's ward (shelterWard.ts)
+const WARD_SPAWN_MARGIN = 12
+
+/** A spot no enemy should spawn on - within spawnR (+ margin) of a zone's centre, or in the shelter's ward. */
 export function isInSafeSpawnZone(placeId: number, x: number, z: number, margin = 0): boolean {
-    return SAFE_ZONES.some(s => s.placeId === placeId && (x - s.x) ** 2 + (z - s.z) ** 2 < (s.spawnR + margin) ** 2)
+    return insideWard(placeId, { x, z }, WARD_SPAWN_MARGIN + margin) || SAFE_ZONES.some(s => s.placeId === placeId && (x - s.x) ** 2 + (z - s.z) ** 2 < (s.spawnR + margin) ** 2)
 }
 
 /**

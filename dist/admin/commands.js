@@ -20,6 +20,7 @@ const geo_1 = require("./geo");
 const persistence_1 = require("./persistence");
 const tomeSupply_1 = require("../recources/tomeSupply");
 const watch_1 = require("./watch");
+const updates_1 = require("./updates");
 const economy_1 = require("./economy");
 // ── limits and validation ────────────────────────────────────────────────────
 const MAX_SPAWN = 100; // enemies in one command
@@ -548,10 +549,10 @@ async function economySet(ctx, p) {
     if (given.enabled !== undefined)
         next.enabled = flag(given.enabled);
     if (given.payChance !== undefined)
-        next.payChance = num(given.payChance, "chance a slime pays", 0, 1);
+        next.payChance = num(given.payChance, "chance a kill pays", 0, 1);
     if (given.slimePay && typeof given.slimePay === "object") {
         next.slimePay = {};
-        for (const kind of economy_1.SLIME_KINDS)
+        for (const kind of economy_1.PAY_KINDS)
             if (given.slimePay[kind] !== undefined)
                 next.slimePay[kind] = int(given.slimePay[kind], `${kind} pay (cents)`, 0, 10000);
     }
@@ -761,7 +762,7 @@ exports.COMMANDS = {
     "economy.get": { audit: false, run: economyGet },
     "economy.set": { audit: true, run: economySet, describe: (p, r) => {
             const st = r.settings;
-            const pay = economy_1.SLIME_KINDS.map(kind => `${kind.replace("slime", "")} ${st.slimePay?.[kind] ?? 0}c`).join("/");
+            const pay = economy_1.PAY_KINDS.map(kind => `${kind.replace("slime", "")} ${st.slimePay?.[kind] ?? 0}c`).join("/");
             return `${st.enabled ? "on" : "OFF"}, ${Math.round(st.payChance * 100)}% chance, ${pay}, cap ${cad(st.dailyCapCents)}/day, huge-hit ${st.maxHitFlag}`;
         } },
     "payouts.list": { audit: false, run: payoutsList },
@@ -777,6 +778,8 @@ exports.COMMANDS = {
     "accounts.registrations": { audit: false, run: (ctx, p) => callRest("GET", `/admin/registrations?status=${p?.status === "registered" ? "registered" : "requesting"}`) },
     "accounts.register": { audit: true, run: accountRegister, describe: (p, r) => `${r.username} registered as ${r.playerId}` },
     "accounts.unregister": { audit: true, run: accountUnregister, describe: (p, r) => `${r.username} unregistered` },
+    // the home page's updates
+    ...updates_1.UPDATE_COMMANDS,
 };
 // ── bringing saved placements back ───────────────────────────────────────────
 // After a restart (persistence.ts's load): everything an admin kept is put back

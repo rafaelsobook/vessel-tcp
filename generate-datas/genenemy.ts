@@ -1351,8 +1351,9 @@ const mythicBeastBase = {
         critical: 1.6,
     },
     lvl: 34,
-    hp: 13000,
-    maxHp: 13000,
+    // (twice what they had - the user, 2026-12-26: "make those mythical beast x2 their lives")
+    hp: 26000,
+    maxHp: 26000,
     expToGain: 3600,
     // the box players' blows land on: its chest and flanks (the horns rise over it); the hp bar over its back
     bodyHeight: 3.4,
@@ -1401,8 +1402,8 @@ export const MYTHIC_BEASTS = {
         aptitude: ['light'],
         titles: ['eldrys', 'the elder horn'],
         stats: { ...mythicBeastBase.stats, dmg: 72, spd: 6.8, atkSpd: 2.2 },
-        hp: 14500,
-        maxHp: 14500,
+        hp: 29000,
+        maxHp: 29000,
         loots: [mediumCoreLoot, celestineOreLoot, beastMeatLoot],
     },
     // the other one: dark hide veined with red fire, the brands on it burning. Quicker, and its blows set you
@@ -1418,8 +1419,8 @@ export const MYTHIC_BEASTS = {
         aptitude: ['dark'],
         titles: ['vaelron', 'the brand of the deep'],
         stats: { ...mythicBeastBase.stats, dmg: 58, spd: 8.2, atkSpd: 3 },
-        hp: 12000,
-        maxHp: 12000,
+        hp: 24000,
+        maxHp: 24000,
         effects: [
             // characterstate.js's startBurnDamage - dmgPm off your hp each tick for duration ms
             { effectType: 'burn', chance: 40, permanent: false, dn: 'Hellbrand', dmgPm: 28, duration: 5000, soundPlayPerDmg: 'dmgpm' },

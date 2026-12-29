@@ -22,6 +22,8 @@ export type Tmushroom = {
     exactY?: boolean
     // grows back this long after it's picked, instead of index.ts's MUSHROOM_REGROW_MS
     regrowMs?: number
+    // after dark a pair of wisps circles this spot, the middle of its patch (the client's components/nightWisps.js)
+    wisps?: { x: number, z: number }
 }
 
 // clusters per room: one per this many floor cells, 1 to MAX

@@ -19,6 +19,19 @@ function villageBeasts() {
         ...(0, genenemy_2.generateMythicBeast)("vaelron", 1, 1, 4, "fixed", x + 3, z),
     ].map(beast => ({ ...beast, respawnDetails: { willRespawn: true, respawnTime: VILLAGE_BEAST_RESPAWN_MS } }));
 }
+// and in the open world (placeId 888; the user, 2026-12-26: "place the two mythical beasts in openworld"): the flat, dry
+// clearing off the north-east road, 870 m out - 65 m from the road, 100+ from the nearest graveyard, no castle, crag,
+// river or hidden place near it. They stand 28 m apart, a little past how far each one sees (26): you can start on one
+// without the other, till it hears its twin fall. Five minutes after it falls, each is back
+const OPENWORLD_BEASTS_AT = { x: 625, z: 1125 };
+const OPENWORLD_BEAST_RESPAWN_MS = 5 * 60 * 1000;
+function openworldBeasts() {
+    const { x, z } = OPENWORLD_BEASTS_AT;
+    return [
+        ...(0, genenemy_2.generateMythicBeast)("eldrys", 1, 888, 4, "fixed", x - 10, z + 10),
+        ...(0, genenemy_2.generateMythicBeast)("vaelron", 1, 888, 4, "fixed", x + 10, z - 10),
+    ].map(beast => ({ ...beast, respawnDetails: { willRespawn: true, respawnTime: OPENWORLD_BEAST_RESPAWN_MS } }));
+}
 let monolithBodyHeight = 2;
 // openworld (placeId 888) enemy territory - every enemy placed there (both
 // the static OPENWORLD_ENEMY_BANDS population below AND any index.ts spawns
@@ -169,6 +182,8 @@ exports.default = [
     ...(0, genenemy_1.generateStandingWolf)("zareth", 1, 888, 300, "fixed", 751, -2301),
     ...(0, genenemy_1.generateStandingWolf)("morvane", 1, 888, 300, "fixed", -2192, -1692),
     ...(0, genenemy_1.generateStandingWolf)("skallgrim", 1, 888, 300, "fixed", -2858, 2150),
+    // Eldrys and Vaelron, off the north-east road (above)
+    ...openworldBeasts(),
     // single lesserdemon - removed for now (was at (85, 585), ~120 units
     // from the true openworld center (0, 500), inside waterslime's own
     // 100-150 band - see git history/prior comment here for the full

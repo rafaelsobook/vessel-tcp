@@ -22,6 +22,7 @@ import { HIDDEN_TREASURES, HIDDEN_TOMES, HIDDEN_WEAPONS, HIDDEN_MUSHROOMS, hoard
 import { startingGrains, Tgrain } from "./recources/grains"
 import { DUNGEON_MUSHROOMS, Tmushroom } from "./recources/mushroomsInDungeon"
 import { OPENWORLD_MUSHROOMS } from "./recources/mushroomsInOpenworld"
+import { OPENWORLD_FRUIT, WILD_FRUIT, fruitKind } from "./recources/wildFruit"
 import { startingOres, Tore, makeOre, ORE_RESPAWN_MS } from "./recources/ores"
 import { MUSHROOM_LIBRARY, mushroomKind } from "./recources/mushroomLibrary"
 import { Brain, ATTITUDE_PRESETS, RESTING_Y } from "./recources/npcBrain"
@@ -40,6 +41,7 @@ import { isNearCastle } from "./recources/castles"
 import { isInCrag } from "./recources/crags"
 import { isNearWitchTower } from "./recources/witchTowers"
 import { isInSafeSpawnZone, isPlausiblySafe } from "./recources/safeZones"
+import { insideWard, outsideWard, wardBetween, wardGap } from "./recources/shelterWard"
 import { mendJoiner } from "./recources/joiner"
 import { setupPvp, registerPvpSocket, pvpOnDisconnect, pvpOnPlace, isPartyMates } from "./recources/pvp"
 import { setupRaids, registerRaidSocket, raidOnDisconnect, raidOnPlace, raidOnEnemyKilled } from "./recources/raids"
@@ -366,9 +368,10 @@ let grains: Tgrain[] = startingGrains
 // gives: MUSHROOM_LIBRARY (recources/mushroomLibrary.ts) -
 // orange/brown/swamp/white everywhere (white rarer, and poisonous),
 // purple/bluemist/crimson/galaxygreen/devilred only deeper in (or further out)
-let mushrooms: Tmushroom[] = [...DUNGEON_MUSHROOMS, ...OPENWORLD_MUSHROOMS, ...HIDDEN_MUSHROOMS]
+// and the open world's fallen fruit (wildFruit.ts), which lives and is picked as they are
+let mushrooms: Tmushroom[] = [...DUNGEON_MUSHROOMS, ...OPENWORLD_MUSHROOMS, ...HIDDEN_MUSHROOMS, ...OPENWORLD_FRUIT]
 console.log(`[mushrooms] ${mushrooms.length} placed, ${MUSHROOM_LIBRARY.length} kinds:`,
-    MUSHROOM_LIBRARY.map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "))
+    [...MUSHROOM_LIBRARY, ...WILD_FRUIT].map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "))
 // ore deposits (recources/ores.ts) - the village's, the dungeons', the open
 // world's. Each has hit points; a pickaxe swing ("mineOre") takes one, and at
 // 0 it's gone for good (until the next server start)
@@ -765,17 +768,60 @@ function blowCanReach(enemy: any, at: any, targetId: string, placeId: number){
     const target = targetOf(targetId)
     if(!target || !at) return true
     if(!dungeonLineOfSight(placeId, at, target.pos)) return false
+    // nor through the shelter's ward (recources/shelterWard.ts)
+    if(wardBetween(placeId, at, target.pos)) return false
     const realHeight = isRealPlayer(target) && !target.owner.startsWith("undead_") && Number.isFinite(target.pos.y)
     if(!realHeight || !Number.isFinite(at.y)) return true
     const flat = Math.hypot(target.pos.x - at.x, target.pos.z - at.z)
     return sameGroundRough(at.y, enemy?.bodyHeight, target.pos.y, flat, placeId === 888)
 }
-// a spell's or a shot's line, from `at` to targetId: not through a dungeon's wall
+// a spell's or a shot's line, from `at` to targetId: not through a dungeon's wall, nor the shelter's ward
 function lineToTargetIsClear(at: any, targetId: string, placeId: number){
     const target = targetOf(targetId)
     if(!target || !at) return true
-    return dungeonLineOfSight(placeId, at, target.pos)
+    return dungeonLineOfSight(placeId, at, target.pos) && !wardBetween(placeId, at, target.pos)
 }
+// AT THE SHELTER'S WARD (recources/shelterWard.ts). The one it's after is in there, and it can't be: their own client
+// has it slam the ward a few times and then says it gives up ("enemyGiveUp"). WARD_PATIENCE_MS is for one nobody speaks
+// for - it's after a bot or a companion - or whose player's client doesn't. Either way it goes home rather than stand
+// at the ward till someone comes out
+const WARD_PATIENCE_MS = 16000
+const WARD_CHECK_MS = 1000
+// this near the ward, it's at it (and not still on its way across the plain)
+const WARD_AT = 14
+function giveUpOn(enem: any, owner: string){
+    enem._targetId = false
+    enem._isMoving = false
+    enem._attacking = false
+    enem._gaveUpOn = { owner, at: Date.now() }
+    enem._wardSince = 0
+}
+function sendHomeFromWard(enem: any){
+    if(enem.rooted || !enem.origPos || wardGap(enem.currentPlaceId, enem) > WARD_AT) return
+    enem.x = enem.origPos.x
+    enem.z = enem.origPos.z
+    io.emit("enemy-wander", { _id: enem._id, currentPlaceId: enem.currentPlaceId, x: enem.x, z: enem.z })
+}
+setInterval(() => {
+    const now = Date.now()
+    const tired: any[] = []
+    tcpEnemies.forEach((enem: any) => {
+        if(enem.currentPlaceId !== 888 || enem.rooted) return
+        // told it's inside (a client a moment behind, an old one that doesn't know the ward): it's at the edge
+        if(insideWard(888, enem)) Object.assign(enem, outsideWard(888, enem, (enem.bodyWidenes ?? 1) / 2))
+        const target = enem._targetId ? targetOf(enem._targetId) : null
+        if(!target || target.currentPlace?.placeId !== 888 || !insideWard(888, target.pos) || wardGap(888, enem) > WARD_AT){
+            enem._wardSince = 0
+            return
+        }
+        if(!enem._wardSince) enem._wardSince = now
+        else if(now - enem._wardSince > WARD_PATIENCE_MS) tired.push(enem)
+    })
+    if(!tired.length) return
+    tired.forEach(enem => giveUpOn(enem, enem._targetId))
+    io.emit("registered-playerAsEnemy", tcpEnemies)
+    tired.forEach(sendHomeFromWard)
+}, WARD_CHECK_MS)
 function isPlayerInSafeZone(owner: string){
     const pl = players.find(p => p.owner === owner)
     return !!pl && isSafe(pl)
@@ -1988,7 +2034,7 @@ io.on("connection", (socket: Socket) => {
         if(!enemy) return
         const name = enemy.dn ?? enemy.name ?? "Monster"
         const verdict = watchHit(data.playerId, { target: name, dmg, dist, magic: !details.isPhysicalDmg, lethal, maxHitFlag: economySettings().maxHitFlag })
-        // VesselPay (admin/economy.ts) - only the paying slimes, after its checks and its roll;
+        // VesselPay (admin/economy.ts) - only the kinds that pay, after its checks and its roll;
         // a hit that looked wrong fails the kill check
         if(lethal) payKill(data.playerId, enemy.name, name, enemy._id, verdict.trusted ? undefined : verdict.reason)
     })
@@ -2195,7 +2241,7 @@ io.on("connection", (socket: Socket) => {
         const picked = mushrooms.find(mushroom => mushroom.mushroomId === mushroomId)
         mushrooms = mushrooms.filter(mushroom => mushroom.mushroomId !== mushroomId)
         io.emit("mushroom-removed", mushroomId)
-        const item = picked && mushroomKind(picked.kind)?.item()
+        const item = picked && (mushroomKind(picked.kind) ?? fruitKind(picked.kind))?.item()
         if (item) socket.emit("mushroom-picked", { mushroomId, item })
         // grows back where it was, the same kind - like a picked grain above
         // (the hidden places' rare ones take longer: their own regrowMs)
@@ -2412,11 +2458,10 @@ io.on("connection", (socket: Socket) => {
         if(!asSelf(socket, data?.targetId, "enemyGiveUp")) return
         const enem: any = tcpEnemies.find(e => e._id === data._id)
         if(!enem || enem._targetId !== data.targetId) return
-        enem._targetId = false
-        enem._isMoving = false
-        enem._attacking = false
-        enem._gaveUpOn = { owner: data.targetId, at: Date.now() }
+        giveUpOn(enem, data.targetId)
         io.emit("registered-playerAsEnemy", tcpEnemies)
+        // it was the shelter's ward it couldn't get through: it doesn't stand there
+        sendHomeFromWard(enem)
     })
     // stepped into a safe zone's box (client tools/safeZones.js) - every
     // enemy after them lets them go, and the fog's dead give up on them

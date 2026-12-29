@@ -201,6 +201,7 @@ td.actions .btn { margin-left: 4px; }
 .watch-shell { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .watch-shell { grid-template-columns: 1fr; } }
 .watch-side { position: sticky; top: 0; }
+@media (max-width: 900px) { .watch-side { position: static; } }
 .watch-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 70vh; overflow: auto; }
 .watch-card { text-align: left; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 6px; padding: 7px 10px; color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
 .watch-card:hover { border-color: var(--gold); }
@@ -223,3 +224,28 @@ td.actions .btn { margin-left: 4px; }
 
 /* a row of fields with hints under some: lined up by their labels */
 .row.top { align-items: flex-start; }
+
+/* ── updates ───────────────────────────────────────────────────────── */
+.upd-row { overflow: hidden; }
+.upd-row img { width: 100%; height: 64px; object-fit: cover; border-radius: 4px; }
+.upd-line { display: grid; grid-template-columns: 160px minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; }
+@media (max-width: 640px) { .upd-line { grid-template-columns: 1fr auto; } .upd-line select, .upd-line input { grid-column: 1; } }
+.upd-colour { width: 52px; height: 34px; padding: 2px; background: #0f1116; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.upd-when { width: 100%; padding: 6px 9px; background: #0f1116; color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+/* roughly how it'll look: the real one is a click away */
+.upd-look { position: relative; aspect-ratio: 16 / 9; max-width: 760px; margin-top: 50px; background: #0c0814; border: 1px solid var(--accent); border-radius: 6px; container-type: size; }
+.upd-look > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5px; }
+.upd-look > img:not([src]) { display: none; }
+.upd-look::after { content: ""; position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, rgba(9, 6, 15, .92) 10%, rgba(9, 6, 15, .5) 50%, transparent 78%); }
+.upd-look[data-spot=left]::after { transform: scaleX(-1); }
+.upd-look[data-spot=middle]::after { background: linear-gradient(0deg, rgba(9, 6, 15, .95) 12%, transparent 64%); z-index: 1; }
+.upd-look > .upd-char { inset: auto auto -1% 75%; width: auto; height: 112%; translate: -50% 0; object-fit: contain; z-index: 1; filter: drop-shadow(0 0 14px var(--accent)); }
+.upd-look[data-spot=left] > .upd-char { left: 25%; }
+.upd-look[data-spot=middle] > .upd-char { left: 50%; z-index: 0; }
+.upd-says { position: absolute; left: 5%; top: 0; bottom: 0; width: 45%; z-index: 2; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2cqh; font-family: Cinzel, Georgia, serif; }
+.upd-look[data-spot=left] .upd-says { left: 52%; }
+.upd-look[data-spot=middle] .upd-says { left: 6%; right: 6%; width: auto; bottom: 7%; justify-content: flex-end; align-items: center; text-align: center; }
+.upd-says span { padding: 2px 8px; border-radius: 3px; background: #e3b75f; color: #1c1206; font-size: max(9px, 3cqh); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.upd-says span:empty { display: none; }
+.upd-says b { font-size: 10cqh; line-height: 1.02; color: #f8dfa6; }
+.upd-says i { font-size: 4.4cqh; line-height: 1.2; color: var(--accent); }

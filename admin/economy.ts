@@ -8,17 +8,21 @@ import { raiseFlag, setSession, takeFlagReports, watchKill, badFlagCount } from 
 // connection against the REST server) - not whatever id the client wrote.
 //
 //   verifySession  join-world: is the token this account's? banned? its wallet
-//   payKill        a slime killed - the checks, the roll, the pay (see below)
+//   payKill        a paying monster killed - the checks, the roll, the pay (see below)
 //   flush          every few seconds: the kills paid, batched, to the REST server
 //                  (server/routes/adminR.js /wallets/credit), which keeps the money
 //
 // A connection whose token is missing (an old client) plays on but earns
 // nothing; a wrong one is disconnected; a banned account is turned away.
-// The settings (what a slime pays, the chance, the daily cap...) are the admin page's.
+// The settings (what each pays, the chance, the daily cap...) are the admin page's.
 //
-// ONLY SLIMES PAY (2026-11-18, the user's call): a water slime 5c, a fire slime
-// 10c, an electric slime 15c - and only half the time. Every kill of one runs
-// four checks here, in order, and the killer's game plays them out on a
+// WHAT PAYS (the user's call - the slimes 2026-11-18, the rest 2026-12-26): a water
+// slime 5c, a fire slime 10c, a wild deer (any coat) 10c, an electric slime, a dark
+// slime or an orange lith 15c, a stray wolf 20c - and only half the time. A raid's
+// Sour One and Old Stone are a dark slime and an orange lith by name, so they pay as
+// one. The same numbers are on the play-to-earn page (client src/payouts/bounties.js)
+// and in the REST server's defaults (server routes/adminR.js) - change all three. Every
+// kill of one runs four checks here, in order, and the killer's game plays them out on a
 // progress bar over the body ("wallet-check"; client payouts/payoutCheck.js),
 // then shows the money - or "none":
 //   kill    the lethal blow was this connection's own (its login checked),
@@ -29,12 +33,16 @@ import { raiseFlag, setSession, takeFlagReports, watchKill, badFlagCount } from 
 //   roll    payChance (50%) - decided here, never by the client
 // Any other enemy pays nothing and shows nothing.
 
+// slimePay: what every paying kind pays, slime or not - the name is from when only slimes did,
+// kept because the settings are stored under it
 export type EconomySettings = { enabled: boolean, payChance: number, slimePay: Record<string, number>, dailyCapCents: number, maxHitFlag: number }
-export const SLIME_KINDS = ["waterslime", "fireslime", "electricslime"]
+export const PAY_KINDS = ["waterslime", "fireslime", "electricslime", "darkslime", "orangelith", "straywolf", "deer"]
+// the wild deer's six coats (genenemy.ts forestdeer, luminadeer...) are six monsters with one price
+const payKindOf = (name: string) => /^[a-z]+deer$/.test(name) ? "deer" : name
 export const DEFAULT_SETTINGS: EconomySettings = {
     enabled: true,
     payChance: 0.5,
-    slimePay: { waterslime: 5, fireslime: 10, electricslime: 15 },
+    slimePay: { waterslime: 5, fireslime: 10, electricslime: 15, darkslime: 15, orangelith: 15, straywolf: 20, deer: 10 },
     dailyCapCents: 200,
     maxHitFlag: 3000,
 }
@@ -210,14 +218,15 @@ function tellState(p: Purse) {
 // ── paying a kill ────────────────────────────────────────────────────────────
 /**
  * A kill by `owner` of an enemy of `kind` (its tcp name: "waterslime"...).
- * Only the paying slimes go any further. unpaidReason: the blow that did it
+ * Only the paying kinds (PAY_KINDS) go any further. unpaidReason: the blow that did it
  * looked wrong (watch.ts) - the kill check fails. targetId lets the bar and the
  * card sit over the body.
  */
 export function payKill(owner: string, kind: string, name: string, targetId: string | null, unpaidReason?: string) {
     if (!owner || owner.startsWith("bot_") || owner.startsWith("undead_")) return
-    const base = Math.round(Number(settings.slimePay[kind]))
-    if (!SLIME_KINDS.includes(kind) || !(base > 0)) return
+    const payKind = payKindOf(kind)
+    const base = Math.round(Number(settings.slimePay[payKind]))
+    if (!PAY_KINDS.includes(payKind) || !(base > 0)) return
     if (!settings.enabled) return
     const p = purse(owner)
     // the login check isn't back yet - this kill is judged when it is
@@ -254,7 +263,7 @@ export function payKill(owner: string, kind: string, name: string, targetId: str
     }
     watchKill(owner, name, cents, false, failed ?? undefined)
     hooks.emitTo(owner, "wallet-check", {
-        // stake: what this slime pays when every check passes - the card shows it while it checks
+        // stake: what this kill pays when every check passes - the card shows it while it checks
         targetId, name, kind, checks, cents, stake: base,
         balance: p.balance + p.owed.cents, dayCents: p.dayCents, capCents: settings.dailyCapCents,
     })

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.economyStatus = exports.getSettings = exports.MIN_WITHDRAW_CENTS = exports.DEFAULT_SETTINGS = exports.SLIME_KINDS = void 0;
+exports.economyStatus = exports.getSettings = exports.MIN_WITHDRAW_CENTS = exports.DEFAULT_SETTINGS = exports.PAY_KINDS = void 0;
 exports.loadSettings = loadSettings;
 exports.saveSettings = saveSettings;
 exports.verifySession = verifySession;
@@ -16,11 +16,13 @@ exports.purseOf = purseOf;
 exports.startEconomy = startEconomy;
 const persistence_1 = require("./persistence");
 const watch_1 = require("./watch");
-exports.SLIME_KINDS = ["waterslime", "fireslime", "electricslime"];
+exports.PAY_KINDS = ["waterslime", "fireslime", "electricslime", "darkslime", "orangelith", "straywolf", "deer"];
+// the wild deer's six coats (genenemy.ts forestdeer, luminadeer...) are six monsters with one price
+const payKindOf = (name) => /^[a-z]+deer$/.test(name) ? "deer" : name;
 exports.DEFAULT_SETTINGS = {
     enabled: true,
     payChance: 0.5,
-    slimePay: { waterslime: 5, fireslime: 10, electricslime: 15 },
+    slimePay: { waterslime: 5, fireslime: 10, electricslime: 15, darkslime: 15, orangelith: 15, straywolf: 20, deer: 10 },
     dailyCapCents: 200,
     maxHitFlag: 3000,
 };
@@ -178,15 +180,16 @@ function tellState(p) {
 // ── paying a kill ────────────────────────────────────────────────────────────
 /**
  * A kill by `owner` of an enemy of `kind` (its tcp name: "waterslime"...).
- * Only the paying slimes go any further. unpaidReason: the blow that did it
+ * Only the paying kinds (PAY_KINDS) go any further. unpaidReason: the blow that did it
  * looked wrong (watch.ts) - the kill check fails. targetId lets the bar and the
  * card sit over the body.
  */
 function payKill(owner, kind, name, targetId, unpaidReason) {
     if (!owner || owner.startsWith("bot_") || owner.startsWith("undead_"))
         return;
-    const base = Math.round(Number(settings.slimePay[kind]));
-    if (!exports.SLIME_KINDS.includes(kind) || !(base > 0))
+    const payKind = payKindOf(kind);
+    const base = Math.round(Number(settings.slimePay[payKind]));
+    if (!exports.PAY_KINDS.includes(payKind) || !(base > 0))
         return;
     if (!settings.enabled)
         return;
@@ -228,7 +231,7 @@ function payKill(owner, kind, name, targetId, unpaidReason) {
     }
     (0, watch_1.watchKill)(owner, name, cents, false, failed ?? undefined);
     hooks.emitTo(owner, "wallet-check", {
-        // stake: what this slime pays when every check passes - the card shows it while it checks
+        // stake: what this kill pays when every check passes - the card shows it while it checks
         targetId, name, kind, checks, cents, stake: base,
         balance: p.balance + p.owed.cents, dayCents: p.dayCents, capCents: settings.dailyCapCents,
     });

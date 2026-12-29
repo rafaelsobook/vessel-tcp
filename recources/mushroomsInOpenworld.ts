@@ -34,6 +34,8 @@ const MAX_DIST = 3200
 const CASTLE_MARGIN = 10
 const MUSHROOMS_PER_CLUSTER = { min: 3, max: 6 }
 const CLUSTER_RADIUS = 1.6
+// how many of the clusters draw a pair of wisps at night (all the fallen fruit does: wildFruit.ts)
+const WISPS_CHANCE = 0.35
 
 function randInt(min: number, max: number) {
     return min + Math.floor(Math.random() * (max - min + 1))
@@ -57,6 +59,7 @@ function openworldClusters(): Tmushroom[] {
         // 0 at the spawn's edge .. 1 at the far edge - mushroomLibrary.ts's minDepth
         const { kind } = rollMushroomKind((dist - MIN_DIST) / (MAX_DIST - MIN_DIST))
         const n = randInt(MUSHROOMS_PER_CLUSTER.min, MUSHROOMS_PER_CLUSTER.max)
+        const wisps = Math.random() < WISPS_CHANCE ? { x: round2(cx), z: round2(cz) } : undefined
         for (let i = 0; i < n; i++) {
             const a = Math.random() * Math.PI * 2
             // sqrt keeps the scatter even across the disc instead of bunching at its centre
@@ -66,6 +69,7 @@ function openworldClusters(): Tmushroom[] {
                 kind,
                 pos: { x: round2(cx + Math.cos(a) * r), y: 0, z: round2(cz + Math.sin(a) * r) },
                 currentPlaceId: OPENWORLD_PLACE_ID,
+                ...(wisps && { wisps }),
             })
         }
         clusters++

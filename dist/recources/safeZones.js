@@ -19,6 +19,7 @@ exports.isPlausiblySafe = isPlausiblySafe;
 //     client's guard-post box) can't be made an enemy's target, and stepping
 //     into it releases every enemy already after them ("enter-safe-zone")
 const castles_1 = require("./castles");
+const shelterWard_1 = require("./shelterWard");
 // WHO IS SAFE is the client's call: it knows the exact shapes (the post's box, each castle's real walls -
 // createcastle.js isInsideCastle) and tells tcp "enter-safe-zone" / "leave-safe-zone", which index.ts keeps
 // on the player as insideSafezone. tcp only checks the claim is plausible (isPlausiblySafe: that zone, this
@@ -30,9 +31,11 @@ exports.SAFE_ZONES = [
     { name: "leadale-post", placeId: 888, x: 132, z: 387, half: 18, spawnR: 30 },
     ...castles_1.OPENWORLD_CASTLES.map(c => ({ name: c.name, placeId: 888, x: c.x, z: c.z, castle: true, spawnR: castles_1.CASTLE_RADIUS })),
 ];
-/** A spot no enemy should spawn on - within spawnR (+ margin) of a zone's centre. */
+// nor this near the Crossroads Shelter's ward (shelterWard.ts)
+const WARD_SPAWN_MARGIN = 12;
+/** A spot no enemy should spawn on - within spawnR (+ margin) of a zone's centre, or in the shelter's ward. */
 function isInSafeSpawnZone(placeId, x, z, margin = 0) {
-    return exports.SAFE_ZONES.some(s => s.placeId === placeId && (x - s.x) ** 2 + (z - s.z) ** 2 < (s.spawnR + margin) ** 2);
+    return (0, shelterWard_1.insideWard)(placeId, { x, z }, WARD_SPAWN_MARGIN + margin) || exports.SAFE_ZONES.some(s => s.placeId === placeId && (x - s.x) ** 2 + (z - s.z) ** 2 < (s.spawnR + margin) ** 2);
 }
 /**
  * Whether a client's "I'm inside zone NAME" can be true for a player at (x, z) in placeId - the post's box

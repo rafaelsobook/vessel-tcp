@@ -16,6 +16,9 @@ const STATUSES = [
     { id: "all", label: "All" },
 ]
 const cad = cents => `CA$${(Number(cents || 0) / 100).toFixed(2)}`
+// what pays: economy.ts PAY_KINDS (a deer of any coat is "deer")
+const PAY_KINDS = [["waterslime", "Water slime"], ["fireslime", "Fire slime"], ["electricslime", "Electric slime"], ["darkslime", "Dark slime"],
+    ["orangelith", "Orange lith"], ["straywolf", "Stray wolf"], ["deer", "Wild deer"]]
 const hoursSince = date => (Date.now() - new Date(date).getTime()) / 3600000
 const ageText = date => {
     if (!date) return "?"
@@ -31,14 +34,12 @@ export function create(app) {
     const tiles = el("div", { class: "grid cols-4" })
 
     // ── what a kill pays ─────────────────────────────────────────────────────
-    // only water, fire and electric slimes pay - each kill runs tcp's checks and a roll
+    // only PAY_KINDS pay - each kill runs tcp's checks and a roll
     const money = () => el("input", { type: "number", step: "0.01", min: 0 })
+    const payInputs = Object.fromEntries(PAY_KINDS.map(([kind]) => [kind, money()]))
     const inputs = {
         enabled: el("input", { type: "checkbox" }),
         payChance: el("input", { type: "number", step: "1", min: 0, max: 100 }),
-        waterslime: money(),
-        fireslime: money(),
-        electricslime: money(),
         cap: el("input", { type: "number", step: "0.25", min: 0 }),
         maxHitFlag: el("input", { type: "number", step: "100", min: 100 }),
     }
@@ -46,13 +47,11 @@ export function create(app) {
         el("div", { class: "panel-head" }, el("h2", { text: "What a kill pays" }), el("span", { class: "grow" }), button("Save", saveSettings, { kind: "primary" })),
         el("div", { class: "row top" },
             field("Payouts", el("label", { class: "check", style: "padding:7px 0" }, inputs.enabled, "On")),
-            field("Chance a slime pays (%)", inputs.payChance, { hint: "the roll, decided by tcp" }),
-            field("Water slime (CA$)", inputs.waterslime),
-            field("Fire slime (CA$)", inputs.fireslime),
-            field("Electric slime (CA$)", inputs.electricslime),
+            field("Chance a kill pays (%)", inputs.payChance, { hint: "the roll, decided by tcp" }),
             field("Daily cap per player (CA$)", inputs.cap, { hint: "0 = no cap" }),
             field("Flag a hit at (damage)", inputs.maxHitFlag, { hint: "\"huge-hit\" on the Watch tab" })),
-        el("div", { class: "hint", text: "Only water, fire and electric slimes pay. Every kill of one runs four checks in tcp - the kill was really theirs, a clean record (no serious flags, not frozen), today's limit, then the roll - and the player watches them on a progress bar over the slime. Withdrawals open at CA$10.00 (fixed); players also need a real (not guest) account at least 48 hours old and to be in your Discord. Changes apply to the next kill." }))
+        el("div", { class: "row top" }, ...PAY_KINDS.map(([kind, label]) => field(`${label} (CA$)`, payInputs[kind]))),
+        el("div", { class: "hint", text: "Only the monsters above pay (any wild deer counts as one, whatever its coat). Every kill of one runs four checks in tcp - the kill was really theirs, a clean record (no serious flags, not frozen), today's limit, then the roll - and the player watches them on a progress bar over the body. Withdrawals open at CA$10.00 (fixed); players also need a real (not guest) account at least 48 hours old and to be in your Discord. Changes apply to the next kill." }))
 
     // ── the queue ────────────────────────────────────────────────────────────
     let status = "pending"
@@ -90,14 +89,14 @@ export function create(app) {
         const st = result.settings, stats = result.stats ?? {}
         inputs.enabled.checked = !!st.enabled
         inputs.payChance.value = Math.round((st.payChance ?? 0.5) * 1000) / 10
-        ;["waterslime", "fireslime", "electricslime"].forEach(kind => { inputs[kind].value = ((st.slimePay?.[kind] ?? 0) / 100).toFixed(2) })
+        PAY_KINDS.forEach(([kind]) => { payInputs[kind].value = ((st.slimePay?.[kind] ?? 0) / 100).toFixed(2) })
         inputs.cap.value = (st.dailyCapCents / 100).toFixed(2)
         inputs.maxHitFlag.value = st.maxHitFlag
         clear(tiles).append(
             tile("Waiting to be paid", stats.error ? "?" : fmtNum(stats.pendingCount ?? 0), stats.error ? stats.error : cad(stats.pendingCents)),
             tile("Players' balances", cad(stats.balances), `${fmtNum(stats.readyAccounts ?? 0)} accounts at CA$10+`),
             tile("Paid out", cad(stats.paid), `voided ${cad(stats.voided)}`),
-            tile("Earned all time", cad(stats.earned), st.enabled ? `${Math.round((st.payChance ?? 0.5) * 100)}% of slimes pay${st.dailyCapCents ? `, cap ${cad(st.dailyCapCents)}/day` : ""}` : "PAYOUTS OFF"),
+            tile("Earned all time", cad(stats.earned), st.enabled ? `${Math.round((st.payChance ?? 0.5) * 100)}% of these kills pay${st.dailyCapCents ? `, cap ${cad(st.dailyCapCents)}/day` : ""}` : "PAYOUTS OFF"),
             tile("Discord check", stats.discordOAuth ? "Discord sign-in" : "Typed usernames", stats.discordOAuth ? "verified by Discord itself" : "check each one by hand - see the setup note"))
     }
 
@@ -105,7 +104,7 @@ export function create(app) {
         const settings = {
             enabled: inputs.enabled.checked,
             payChance: Number(inputs.payChance.value) / 100,
-            slimePay: Object.fromEntries(["waterslime", "fireslime", "electricslime"].map(kind => [kind, Math.round(Number(inputs[kind].value) * 100)])),
+            slimePay: Object.fromEntries(PAY_KINDS.map(([kind]) => [kind, Math.round(Number(payInputs[kind].value) * 100)])),
             dailyCapCents: Math.round(Number(inputs.cap.value) * 100),
             maxHitFlag: Number(inputs.maxHitFlag.value),
         }

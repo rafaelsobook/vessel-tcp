@@ -77,8 +77,8 @@ export const TOME_SKILLS: [string, string, number][] = [
     ["lifemana", "Lifemana", 2],
     // Tether of the Still Moons (2026-12-24 - client skills/mechanics/moontether.js): a God tier chain that drags
     ["moontether", "Tether of the Still Moons", 4],
-    // Cosmic Shark (2026-12-25 - client skills/mechanics/cosmicshark.js): it swims the place into the universe
-    ["cosmicshark", "Cosmic Shark", 4],
+    // Cosmic Eater (2026-12-25 - client skills/mechanics/cosmiceater.js): a shark that swims the place into the universe
+    ["cosmiceater", "Cosmic Eater", 4],
 ]
 // a printing's rarity rides on the skill's rank (rare: 2, epic: 3, legendary: 4); a rank-4 one can turn up mythic
 export const TOME_RANK: Record<TtomeRarity, number> = { rare: 2, epic: 3, legendary: 4, mythic: 4 }

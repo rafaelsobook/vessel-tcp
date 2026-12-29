@@ -7,6 +7,7 @@ const reach_1 = require("../tools/reach");
 const tools_1 = require("../tools/tools");
 const botItems_1 = require("./botItems");
 const graveyards_1 = require("./graveyards");
+const shelterWard_1 = require("./shelterWard");
 // ============================================================
 // THE UNDEAD
 // ============================================================
@@ -162,6 +163,9 @@ const HOLD_MAX_SECONDS = 12; // a player's skill holding one (hold): no longer t
 const TRIUMPH_MS = 3500;
 // a failed roll for a special move waits this long before the next try
 const RETRY_MS = 1500;
+// the shelter's ward (shelterWard.ts): how near its light one stands, how far off it one is thrown, how long before it
+// comes again, how many times till it falls apart there. riseOff: none rise nearer it than this
+const WARD = { stand: 0.55, push: 2.6, dazeMs: [500, 1100], slams: 5, riseOff: 9 };
 const TAU = Math.PI * 2;
 const rand = (min, max) => min + Math.random() * (max - min);
 const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -319,8 +323,13 @@ function createUndeadDirector(hooks) {
             nextDecisionAt: now, nextSwingAt: now, nextDodgeAt: now, nextBlockAt: now,
             nextJumpAt: now + 2000, nextDashAt: now + 3000, nextBlinkAt: now + 4000, nextHealAt: now,
             sentYaw: NaN, sentMoving: false,
-            read: null,
+            read: null, wardSlams: 0,
         };
+    }
+    // the shelter's ward (shelterWard.ts): wherever it was going, it's not in there
+    function heldOut(p, scale = 1) {
+        const out = (0, shelterWard_1.outsideWard)(OPENWORLD.placeId, p, WARD.stand * scale);
+        return { x: round2(out.x), z: round2(out.z) };
     }
     function spawnFor(target) {
         if (!target?.pos)
@@ -335,8 +344,11 @@ function createUndeadDirector(hooks) {
         const spawned = [];
         for (let i = 0; i < count; i++) {
             const angle = baseAngle + (count > 1 ? (i / (count - 1) - 0.5) * 2 * SPAWN_SPREAD : 0);
-            const x = target.pos.x + Math.sin(angle) * SPAWN_DIST;
-            const z = target.pos.z + Math.cos(angle) * SPAWN_DIST;
+            // (someone in the shelter: the far side of its ward is that near)
+            const { x, z } = (0, shelterWard_1.outsideWard)(OPENWORLD.placeId, {
+                x: target.pos.x + Math.sin(angle) * SPAWN_DIST,
+                z: target.pos.z + Math.cos(angle) * SPAWN_DIST,
+            }, WARD.riseOff);
             spawned.push(makeUndead(target, lvl, elite, night, x, z, (i / count) * TAU + baseAngle));
         }
         undeads.push(...spawned);
@@ -463,6 +475,8 @@ function createUndeadDirector(hooks) {
             return;
         if (!(0, reach_1.withinUndeadReach)(target.pos.y, target.terrainY))
             return;
+        if ((0, shelterWard_1.wardBetween)(OPENWORLD.placeId, u, target.pos))
+            return;
         const dmgToApply = Math.round(dmg);
         hooks.emit("player-is-hit", {
             playerId: u.owner,
@@ -515,8 +529,7 @@ function createUndeadDirector(hooks) {
         // its blow (later) is dropped
         u.gen++;
         const from = { x: round2(u.x), z: round2(u.z) };
-        u.x = round2(u.x + dx * CLASH.push);
-        u.z = round2(u.z + dz * CLASH.push);
+        Object.assign(u, heldOut({ x: u.x + dx * CLASH.push, z: u.z + dz * CLASH.push }));
         u.yaw = Math.atan2(attacker.pos.x - u.x, attacker.pos.z - u.z);
         u.busyUntil = Math.max(u.busyUntil, now + CLASH.recoverMs);
         stopMoving(u);
@@ -588,7 +601,7 @@ function createUndeadDirector(hooks) {
             fl = Math.max(dist, 0.01);
         }
         const from = { x: round2(u.x), z: round2(u.z) };
-        const to = { x: round2(target.pos.x - fx / fl * BLINK.behind), z: round2(target.pos.z - fz / fl * BLINK.behind) };
+        const to = heldOut({ x: target.pos.x - fx / fl * BLINK.behind, z: target.pos.z - fz / fl * BLINK.behind });
         const yaw = Math.atan2(target.pos.x - to.x, target.pos.z - to.z);
         u.busyUntil = now + BLINK.strikeMs + 500;
         stopMoving(u);
@@ -625,8 +638,7 @@ function createUndeadDirector(hooks) {
         // back and off to one side - never straight back into the next swing
         const angle = Math.atan2(ax / al, az / al) + (Math.random() < 0.5 ? 1 : -1) * DODGE.sideAngle;
         const start = { x: round2(u.x), z: round2(u.z) };
-        u.x = round2(u.x + Math.sin(angle) * DODGE.dist);
-        u.z = round2(u.z + Math.cos(angle) * DODGE.dist);
+        Object.assign(u, heldOut({ x: u.x + Math.sin(angle) * DODGE.dist, z: u.z + Math.cos(angle) * DODGE.dist }));
         // still facing whoever swung
         u.yaw = Math.atan2(from.x - u.x, from.z - u.z);
         u.invulnerableUntil = now + DODGE.invulnMs;
@@ -664,8 +676,7 @@ function createUndeadDirector(hooks) {
             dz /= len;
         }
         const from = { x: round2(u.x), z: round2(u.z) };
-        u.x = round2(u.x + dx * distance);
-        u.z = round2(u.z + dz * distance);
+        Object.assign(u, heldOut({ x: u.x + dx * distance, z: u.z + dz * distance }, u.player.scale));
         // still facing whoever hit it
         u.yaw = Math.atan2(attacker.pos.x - u.x, attacker.pos.z - u.z);
         u.busyUntil = Math.max(u.busyUntil, now + KNOCK.durationMs + 150);
@@ -687,6 +698,26 @@ function createUndeadDirector(hooks) {
         u.nextBlockAt = now + BLOCK.cooldownMs;
         stopMoving(u);
         emitAction(u, "block", { durationMs: BLOCK.durationMs, read: !!readOf, readOf });
+    }
+    // Up against the shelter's ward, whoever it's after behind it: it swings at the light, and the light throws it back
+    // (the clients play it there - client shelter/ward.js). A few of those and there's nothing holding it together
+    function slamWard(u, now) {
+        stopMoving(u);
+        u.sentMoving = false;
+        if (u.wardSlams >= WARD.slams)
+            return crumble([u], "ward");
+        u.wardSlams++;
+        const toward = { x: shelterWard_1.SHELTER_WARD.x - u.x, z: shelterWard_1.SHELTER_WARD.z - u.z };
+        u.yaw = u.sentYaw = Math.atan2(toward.x, toward.z);
+        u.busyUntil = now + SWING.landMs + KNOCK.durationMs + rand(WARD.dazeMs[0], WARD.dazeMs[1]);
+        emitAction(u, "swing", { animName: u.weaponType === "spear" ? "spearattack1" : "swordattack1", weaponName: u.weaponName, weaponType: u.weaponType });
+        later(u, SWING.landMs, () => {
+            const from = { x: round2(u.x), z: round2(u.z) };
+            const at = (0, shelterWard_1.outsideWard)(OPENWORLD.placeId, u, WARD.stand * u.player.scale + WARD.push / u.player.scale);
+            u.x = round2(at.x);
+            u.z = round2(at.z);
+            emitAction(u, "knocked", { from, to: { x: u.x, z: u.z }, durationMs: KNOCK.durationMs, ward: true });
+        });
     }
     // ── the loop ──
     function tickOne(u, now, moves) {
@@ -710,7 +741,14 @@ function createUndeadDirector(hooks) {
         const tx = target.pos.x;
         const tz = target.pos.z;
         const dist = Math.hypot(tx - u.x, tz - u.z);
-        if (now >= u.nextDecisionAt) {
+        // the shelter's ward between them: nothing it has gets through that. It walks up to it, and meets it
+        const stand = WARD.stand * u.player.scale;
+        const barred = (0, shelterWard_1.insideWard)(OPENWORLD.placeId, target.pos) && !(0, shelterWard_1.insideWard)(OPENWORLD.placeId, u);
+        if (barred && (0, shelterWard_1.wardGap)(OPENWORLD.placeId, u) <= stand + 0.1)
+            return slamWard(u, now);
+        if (!barred)
+            u.wardSlams = 0;
+        if (!barred && now >= u.nextDecisionAt) {
             u.nextDecisionAt = now + DECISION_MS;
             if (u.elite && tryHeal(u, now))
                 return;
@@ -722,7 +760,7 @@ function createUndeadDirector(hooks) {
             if (!u.giant && u.elite && tryBlink(u, target, dist, now))
                 return;
         }
-        if (dist <= u.meleeRange) {
+        if (!barred && dist <= u.meleeRange) {
             u.yaw = Math.atan2(tx - u.x, tz - u.z);
             if (now >= u.nextSwingAt) {
                 stopMoving(u);
@@ -737,16 +775,19 @@ function createUndeadDirector(hooks) {
             // on its own spot round the target once close, straight at them
             // from further off
             const near = dist < 5;
-            const gx = near ? tx + Math.sin(u.slot) * RING_RADIUS : tx;
-            const gz = near ? tz + Math.cos(u.slot) * RING_RADIUS : tz;
+            // (round the shelter's ward, if that's in the way)
+            const { x: gx, z: gz } = (0, shelterWard_1.roundWard)(OPENWORLD.placeId, u, {
+                x: near ? tx + Math.sin(u.slot) * RING_RADIUS : tx,
+                z: near ? tz + Math.cos(u.slot) * RING_RADIUS : tz,
+            }, stand);
             const gdx = gx - u.x;
             const gdz = gz - u.z;
             const gd = Math.hypot(gdx, gdz);
             u.speed = u.giant ? GIANT.speed : u.elite && dist > RUN_FROM_DIST ? RUN_SPEED : exports.UNDEAD_SPEED;
             if (gd > 0.05) {
                 const step = Math.min(u.speed * TICK_MS / 1000, gd);
-                u.x += gdx / gd * step;
-                u.z += gdz / gd * step;
+                // (never into it)
+                Object.assign(u, (0, shelterWard_1.outsideWard)(OPENWORLD.placeId, { x: u.x + gdx / gd * step, z: u.z + gdz / gd * step }, stand));
                 u.yaw = Math.atan2(gdx, gdz);
                 u.moving = true;
                 u.player._moving = true;

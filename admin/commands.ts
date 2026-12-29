@@ -13,7 +13,8 @@ import { ground, scatter, homeRoomFor, round2 } from "./geo"
 import { store, requestRest, restConfigured, Overlay } from "./persistence"
 import { tomeSupplyStatus } from "../recources/tomeSupply"
 import { watchDetail, watchList, noteTeleport, clearFlags } from "./watch"
-import { getSettings as economySettings, saveSettings as saveEconomy, setStanding, purseOf, economyStatus, flush as flushEconomy, clearAccountFlags, SLIME_KINDS, setRegistration } from "./economy"
+import { UPDATE_COMMANDS } from "./updates"
+import { getSettings as economySettings, saveSettings as saveEconomy, setStanding, purseOf, economyStatus, flush as flushEconomy, clearAccountFlags, PAY_KINDS, setRegistration } from "./economy"
 
 // Everything an admin can do, one function each. A command gets the live world
 // and the socket server (see types.ts) and a payload that came off the wire, so
@@ -552,10 +553,10 @@ async function economySet(ctx: AdminContext, p: any) {
     const given = p.settings && typeof p.settings === "object" ? p.settings : {}
     const next: any = {}
     if (given.enabled !== undefined) next.enabled = flag(given.enabled)
-    if (given.payChance !== undefined) next.payChance = num(given.payChance, "chance a slime pays", 0, 1)
+    if (given.payChance !== undefined) next.payChance = num(given.payChance, "chance a kill pays", 0, 1)
     if (given.slimePay && typeof given.slimePay === "object") {
         next.slimePay = {}
-        for (const kind of SLIME_KINDS) if (given.slimePay[kind] !== undefined) next.slimePay[kind] = int(given.slimePay[kind], `${kind} pay (cents)`, 0, 10000)
+        for (const kind of PAY_KINDS) if (given.slimePay[kind] !== undefined) next.slimePay[kind] = int(given.slimePay[kind], `${kind} pay (cents)`, 0, 10000)
     }
     if (given.dailyCapCents !== undefined) next.dailyCapCents = int(given.dailyCapCents, "daily cap (cents)", 0, 100000)
     if (given.maxHitFlag !== undefined) next.maxHitFlag = int(given.maxHitFlag, "huge-hit flag", 100, 10_000_000)
@@ -770,7 +771,7 @@ export const COMMANDS: Record<string, Command> = {
     "economy.get": { audit: false, run: economyGet },
     "economy.set": { audit: true, run: economySet, describe: (p, r) => {
         const st = r.settings
-        const pay = SLIME_KINDS.map(kind => `${kind.replace("slime", "")} ${st.slimePay?.[kind] ?? 0}c`).join("/")
+        const pay = PAY_KINDS.map(kind => `${kind.replace("slime", "")} ${st.slimePay?.[kind] ?? 0}c`).join("/")
         return `${st.enabled ? "on" : "OFF"}, ${Math.round(st.payChance * 100)}% chance, ${pay}, cap ${cad(st.dailyCapCents)}/day, huge-hit ${st.maxHitFlag}`
     } },
     "payouts.list": { audit: false, run: payoutsList },
@@ -787,6 +788,9 @@ export const COMMANDS: Record<string, Command> = {
     "accounts.registrations": { audit: false, run: (ctx, p) => callRest("GET", `/admin/registrations?status=${p?.status === "registered" ? "registered" : "requesting"}`) },
     "accounts.register": { audit: true, run: accountRegister, describe: (p, r) => `${r.username} registered as ${r.playerId}` },
     "accounts.unregister": { audit: true, run: accountUnregister, describe: (p, r) => `${r.username} unregistered` },
+
+    // the home page's updates
+    ...UPDATE_COMMANDS,
 }
 
 // ── bringing saved placements back ───────────────────────────────────────────
