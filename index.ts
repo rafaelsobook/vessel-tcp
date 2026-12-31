@@ -23,6 +23,7 @@ import { startingGrains, Tgrain } from "./recources/grains"
 import { DUNGEON_MUSHROOMS, Tmushroom } from "./recources/mushroomsInDungeon"
 import { OPENWORLD_MUSHROOMS } from "./recources/mushroomsInOpenworld"
 import { OPENWORLD_FRUIT, WILD_FRUIT, fruitKind } from "./recources/wildFruit"
+import { VILLAGE_PLANTS, WILD_PLANTS, plantKind } from "./recources/wildPlants"
 import { startingOres, Tore, makeOre, ORE_RESPAWN_MS } from "./recources/ores"
 import { MUSHROOM_LIBRARY, mushroomKind } from "./recources/mushroomLibrary"
 import { Brain, ATTITUDE_PRESETS, RESTING_Y } from "./recources/npcBrain"
@@ -368,10 +369,11 @@ let grains: Tgrain[] = startingGrains
 // gives: MUSHROOM_LIBRARY (recources/mushroomLibrary.ts) -
 // orange/brown/swamp/white everywhere (white rarer, and poisonous),
 // purple/bluemist/crimson/galaxygreen/devilred only deeper in (or further out)
-// and the open world's fallen fruit (wildFruit.ts), which lives and is picked as they are
-let mushrooms: Tmushroom[] = [...DUNGEON_MUSHROOMS, ...OPENWORLD_MUSHROOMS, ...HIDDEN_MUSHROOMS, ...OPENWORLD_FRUIT]
+// and the open world's fallen fruit (wildFruit.ts) and the village's herb and flowers
+// (wildPlants.ts), which live and are picked as they are
+let mushrooms: Tmushroom[] = [...DUNGEON_MUSHROOMS, ...OPENWORLD_MUSHROOMS, ...HIDDEN_MUSHROOMS, ...OPENWORLD_FRUIT, ...VILLAGE_PLANTS]
 console.log(`[mushrooms] ${mushrooms.length} placed, ${MUSHROOM_LIBRARY.length} kinds:`,
-    [...MUSHROOM_LIBRARY, ...WILD_FRUIT].map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "))
+    [...MUSHROOM_LIBRARY, ...WILD_FRUIT, ...WILD_PLANTS].map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "))
 // ore deposits (recources/ores.ts) - the village's, the dungeons', the open
 // world's. Each has hit points; a pickaxe swing ("mineOre") takes one, and at
 // 0 it's gone for good (until the next server start)
@@ -1733,6 +1735,16 @@ io.on("connection", (socket: Socket) => {
         player.maxDistanceTraveled = maxDistanceTraveled
         io.emit("emitted-travel", { ownerId, maxDistanceTraveled })
     })
+    // the Tab list's Players leaf (client's components/playerListUI.js): everyone in the game, wherever they are, but
+    // the asker. Bots go in with nothing to tell them apart; a companion is somebody's, not a player. No owner ids
+    safeOn(socket, "who-is-on", reply => {
+        if(typeof reply !== "function") return
+        const asker = (socket as any).data?.owner
+        reply(players.filter(pl => pl.owner !== asker && !pl.companionOf).map(pl => ({
+            name: pl.name, lvl: pl.lvl, vessel: pl.vessel, gender: pl.gender, evolution: pl.evolution?.evolutionName,
+            place: pl.currentPlace?.name, distance: pl.maxDistanceTraveled ?? 0,
+        })))
+    })
     // client's charactersystem/seating.js - the sitter already sat down on
     // their own screen the moment they pressed interact (same act-first
     // trust level as everything else here). This is only where two players
@@ -2241,7 +2253,7 @@ io.on("connection", (socket: Socket) => {
         const picked = mushrooms.find(mushroom => mushroom.mushroomId === mushroomId)
         mushrooms = mushrooms.filter(mushroom => mushroom.mushroomId !== mushroomId)
         io.emit("mushroom-removed", mushroomId)
-        const item = picked && (mushroomKind(picked.kind) ?? fruitKind(picked.kind))?.item()
+        const item = picked && (mushroomKind(picked.kind) ?? fruitKind(picked.kind) ?? plantKind(picked.kind))?.item()
         if (item) socket.emit("mushroom-picked", { mushroomId, item })
         // grows back where it was, the same kind - like a picked grain above
         // (the hidden places' rare ones take longer: their own regrowMs)
@@ -4001,10 +4013,15 @@ setInterval(() => {
 // bots.length && guards the (very cheap either way) no-op case of nobody
 // having spawned any bots yet.
 const OBSTACLE_SYNC_INTERVAL_MS = 5000
+// client's constants/localroomdb.js, the openworld's spawn
+const OPENWORLD_SPAWN = { x: 0.6, z: 500 }
 setInterval(() => {
     if(!bots.length) return
     bots.forEach(({ player, brain }) => {
         brain.updateObstacles(obstaclesByPlace[player.currentPlace.placeId] ?? [])
+        // how far out it has been, as a player's own client measures theirs (travelRecord.js)
+        const spawn = player.currentPlace.placeId === 888 ? OPENWORLD_SPAWN : null
+        if(spawn) player.maxDistanceTraveled = Math.max(player.maxDistanceTraveled ?? 0, Math.floor(Math.hypot(player.pos.x - spawn.x, player.pos.z - spawn.z)))
     })
 }, OBSTACLE_SYNC_INTERVAL_MS)
 

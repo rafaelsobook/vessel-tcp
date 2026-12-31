@@ -60,6 +60,7 @@ const grains_1 = require("./recources/grains");
 const mushroomsInDungeon_1 = require("./recources/mushroomsInDungeon");
 const mushroomsInOpenworld_1 = require("./recources/mushroomsInOpenworld");
 const wildFruit_1 = require("./recources/wildFruit");
+const wildPlants_1 = require("./recources/wildPlants");
 const ores_1 = require("./recources/ores");
 const mushroomLibrary_1 = require("./recources/mushroomLibrary");
 const npcBrain_1 = require("./recources/npcBrain");
@@ -161,9 +162,10 @@ let grains = grains_1.startingGrains;
 // gives: MUSHROOM_LIBRARY (recources/mushroomLibrary.ts) -
 // orange/brown/swamp/white everywhere (white rarer, and poisonous),
 // purple/bluemist/crimson/galaxygreen/devilred only deeper in (or further out)
-// and the open world's fallen fruit (wildFruit.ts), which lives and is picked as they are
-let mushrooms = [...mushroomsInDungeon_1.DUNGEON_MUSHROOMS, ...mushroomsInOpenworld_1.OPENWORLD_MUSHROOMS, ...hiddenHoards_1.HIDDEN_MUSHROOMS, ...wildFruit_1.OPENWORLD_FRUIT];
-console.log(`[mushrooms] ${mushrooms.length} placed, ${mushroomLibrary_1.MUSHROOM_LIBRARY.length} kinds:`, [...mushroomLibrary_1.MUSHROOM_LIBRARY, ...wildFruit_1.WILD_FRUIT].map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "));
+// and the open world's fallen fruit (wildFruit.ts) and the village's herb and flowers
+// (wildPlants.ts), which live and are picked as they are
+let mushrooms = [...mushroomsInDungeon_1.DUNGEON_MUSHROOMS, ...mushroomsInOpenworld_1.OPENWORLD_MUSHROOMS, ...hiddenHoards_1.HIDDEN_MUSHROOMS, ...wildFruit_1.OPENWORLD_FRUIT, ...wildPlants_1.VILLAGE_PLANTS];
+console.log(`[mushrooms] ${mushrooms.length} placed, ${mushroomLibrary_1.MUSHROOM_LIBRARY.length} kinds:`, [...mushroomLibrary_1.MUSHROOM_LIBRARY, ...wildFruit_1.WILD_FRUIT, ...wildPlants_1.WILD_PLANTS].map(k => `${k.kind} ${mushrooms.filter(m => m.kind === k.kind).length}`).join(", "));
 // ore deposits (recources/ores.ts) - the village's, the dungeons', the open
 // world's. Each has hit points; a pickaxe swing ("mineOre") takes one, and at
 // 0 it's gone for good (until the next server start)
@@ -1563,6 +1565,17 @@ io.on("connection", (socket) => {
         player.maxDistanceTraveled = maxDistanceTraveled;
         io.emit("emitted-travel", { ownerId, maxDistanceTraveled });
     });
+    // the Tab list's Players leaf (client's components/playerListUI.js): everyone in the game, wherever they are, but
+    // the asker. Bots go in with nothing to tell them apart; a companion is somebody's, not a player. No owner ids
+    safeOn(socket, "who-is-on", reply => {
+        if (typeof reply !== "function")
+            return;
+        const asker = socket.data?.owner;
+        reply(players.filter(pl => pl.owner !== asker && !pl.companionOf).map(pl => ({
+            name: pl.name, lvl: pl.lvl, vessel: pl.vessel, gender: pl.gender, evolution: pl.evolution?.evolutionName,
+            place: pl.currentPlace?.name, distance: pl.maxDistanceTraveled ?? 0,
+        })));
+    });
     // client's charactersystem/seating.js - the sitter already sat down on
     // their own screen the moment they pressed interact (same act-first
     // trust level as everything else here). This is only where two players
@@ -2106,7 +2119,7 @@ io.on("connection", (socket) => {
         const picked = mushrooms.find(mushroom => mushroom.mushroomId === mushroomId);
         mushrooms = mushrooms.filter(mushroom => mushroom.mushroomId !== mushroomId);
         io.emit("mushroom-removed", mushroomId);
-        const item = picked && ((0, mushroomLibrary_1.mushroomKind)(picked.kind) ?? (0, wildFruit_1.fruitKind)(picked.kind))?.item();
+        const item = picked && ((0, mushroomLibrary_1.mushroomKind)(picked.kind) ?? (0, wildFruit_1.fruitKind)(picked.kind) ?? (0, wildPlants_1.plantKind)(picked.kind))?.item();
         if (item)
             socket.emit("mushroom-picked", { mushroomId, item });
         // grows back where it was, the same kind - like a picked grain above
@@ -3876,11 +3889,17 @@ setInterval(() => {
 // bots.length && guards the (very cheap either way) no-op case of nobody
 // having spawned any bots yet.
 const OBSTACLE_SYNC_INTERVAL_MS = 5000;
+// client's constants/localroomdb.js, the openworld's spawn
+const OPENWORLD_SPAWN = { x: 0.6, z: 500 };
 setInterval(() => {
     if (!bots.length)
         return;
     bots.forEach(({ player, brain }) => {
         brain.updateObstacles(obstaclesByPlace[player.currentPlace.placeId] ?? []);
+        // how far out it has been, as a player's own client measures theirs (travelRecord.js)
+        const spawn = player.currentPlace.placeId === 888 ? OPENWORLD_SPAWN : null;
+        if (spawn)
+            player.maxDistanceTraveled = Math.max(player.maxDistanceTraveled ?? 0, Math.floor(Math.hypot(player.pos.x - spawn.x, player.pos.z - spawn.z)));
     });
 }, OBSTACLE_SYNC_INTERVAL_MS);
 // dynamic slime spawning (openworld, placeId 888) - tops territory back up

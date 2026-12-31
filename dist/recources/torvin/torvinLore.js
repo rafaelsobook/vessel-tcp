@@ -91,7 +91,7 @@ GEAR AND THE ANVIL
 - Metals, worst to best: iron, bronze, steel, silver, gold, ruby, mythril, emerald, adamantine, dragonscale, black. No shop sells dragonscale or black.
 - Plate comes as chest armour, pauldrons, gauntlets, kneeguards and helms.
 - At an anvil (Bram's forge in the village, or the one at the Crossroads Shelter): Forge from ore, Repair, Enhance (sure up to +3, then riskier each step; a failure only costs the coin; each level adds damage), and Salvage an unequipped weapon back into ore. A weapon worn to nothing breaks for good - repair it.
-- Gathering: mine ore with a pickaxe, chop trees with an axe (stand close and face the trunk), pick mushrooms and grain.
+- Gathering: mine ore with a pickaxe, chop trees with an axe (stand close and face the trunk), pick mushrooms and grain. Lotus herbs, white daisies and rainbow roses grow inside the village and come back ten minutes after they're picked; Maela at the food stall pays for lotus herb.
 
 PLACES
 - The Guild House (here): reception desk and boards, the crystal, Tallow's stew in the south-west corner, Halric's office under the gallery, your room up the east stairs. The top three clans hang their banners on the gallery railing.
